@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+/* Gruvbox Light (mặc định - ấm áp, cổ điển) */
+:root {
+  --gb-bg0: #fbf1c7;
+  --gb-surface: #f9f5d7;
+  --gb-bg1: #f2e5bc;
+  --gb-bg2: #ebdbb2;
+  --gb-border: #d5c4a1;
+  --gb-dot: #d5c4a1;
+  --gb-fg: #282828;
+  --gb-fg2: #3c3836;
+  --gb-fg-muted: #665c54;
+  --gb-red: #cc241d;
+  --gb-red-hover: #9d0006;
+  --gb-red-soft: rgba(204, 36, 29, 0.12);
+  --gb-yellow: #b57614;
+  --gb-yellow-line: #d79921;
+  --gb-yellow-soft: rgba(215, 153, 33, 0.18);
+  --gb-green: #79740e;
+  --gb-green-soft: rgba(152, 151, 26, 0.16);
+  --gb-blue: #076678;
+  --gb-blue-soft: rgba(7, 102, 120, 0.13);
+  --gb-purple: #8f3f71;
+  --gb-purple-soft: rgba(143, 63, 113, 0.13);
+  --gb-branch: #bdae93;
+  --gb-divorce: #928374;
+  --gb-glow: rgba(204, 36, 29, 0.22);
+}
+
+/* Gruvbox Dark (dịu mắt, tương phản chuẩn) */
+html.dark {
+  --gb-bg0: #282828;
+  --gb-surface: #32302f;
+  --gb-bg1: #3c3836;
+  --gb-bg2: #504945;
+  --gb-border: #504945;
+  --gb-dot: #3c3836;
+  --gb-fg: #ebdbb2;
+  --gb-fg2: #d5c4a1;
+  --gb-fg-muted: #a89984;
+  --gb-red: #fb4934;
+  --gb-red-hover: #cc241d;
+  --gb-red-soft: rgba(251, 73, 52, 0.18);
+  --gb-yellow: #fabd2f;
+  --gb-yellow-line: #d79921;
+  --gb-yellow-soft: rgba(250, 189, 47, 0.16);
+  --gb-green: #b8bb26;
+  --gb-green-soft: rgba(184, 187, 38, 0.16);
+  --gb-blue: #83a598;
+  --gb-blue-soft: rgba(131, 165, 152, 0.18);
+  --gb-purple: #d3869b;
+  --gb-purple-soft: rgba(211, 134, 155, 0.18);
+  --gb-branch: #665c54;
+  --gb-divorce: #928374;
+  --gb-glow: rgba(251, 73, 52, 0.28);
+}
+
+@theme inline {
+  --color-background: var(--gb-bg0);
+  --color-foreground: var(--gb-fg);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--gb-bg0);
+  color: var(--gb-fg);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  transition: background-color 250ms ease, color 250ms ease;
+}
+
+/* Nền chấm Gruvbox */
+.tree-canvas-bg {
+  background-color: var(--gb-bg0);
+  background-image: radial-gradient(var(--gb-dot) 1.15px, transparent 1.15px);
+  background-size: 24px 24px;
+  transition: background-color 280ms ease;
+}
+
+/* Animation đổi nhãn xưng hô mượt mà */
+@keyframes relationPop {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-relation-pop {
+  animation: relationPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Animation chuyển nội dung popup/modal */
+@keyframes contentFadeIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-content-in {
+  animation: contentFadeIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Vòng sáng dịu cho người đang chọn làm "Tôi" */
+@keyframes focusGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px var(--gb-red), 0 0 0 7px var(--gb-glow);
+  }
+  50% {
+    box-shadow: 0 0 0 3px var(--gb-red), 0 0 0 11px transparent;
+  }
+}
+
+.animate-focus-glow {
+  animation: focusGlow 2.6s ease-in-out infinite;
+}
+
+/* Chim Lạc bay lượn mượt mà */
+@keyframes chimLacFly {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-2.5deg) scale(1);
+    filter: drop-shadow(0 8px 14px rgba(215, 153, 33, 0.25));
+  }
+  50% {
+    transform: translateY(-9px) rotate(2deg) scale(1.03);
+    filter: drop-shadow(0 16px 22px rgba(215, 153, 33, 0.4));
+  }
+}
+
+.animate-chim-lac {
+  animation: chimLacFly 2.4s ease-in-out infinite;
+}
+
+@keyframes drumSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-drum-spin {
+  animation: drumSpin 16s linear infinite;
+}
+
+@keyframes shimmerSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmerSlide 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
