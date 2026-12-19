@@ -24,7 +24,7 @@ export function PersonAvatar({
       className="relative inline-flex shrink-0"
     >
       <div
-        className={`flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[var(--gb-bg2)] transition-colors duration-300 ${
+        className={`flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-[var(--gb-bg2)] ${
           isDeceased ? "grayscale-[45%]" : ""
         } ${className}`}
       >
@@ -56,7 +56,7 @@ export function PersonAvatar({
       {showStatus && (
         <span
           title={isDeceased ? "Đã mất" : "Còn sống"}
-          className={`absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full ring-2 ring-[var(--gb-surface)] shadow-xs transition-colors duration-300 ${
+          className={`absolute right-0 bottom-0 flex h-[18px] w-[18px] items-center justify-center rounded-full ring-2 ring-[var(--gb-surface)] shadow-xs ${
             isDeceased
               ? "bg-[var(--gb-fg-muted)] text-[var(--gb-bg0)]"
               : "bg-[var(--gb-green)] text-[var(--gb-bg0)]"

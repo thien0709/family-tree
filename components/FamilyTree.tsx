@@ -7,7 +7,9 @@ import {
   useEffect,
   useCallback,
   useSyncExternalStore,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import type { FamilyTreeMeta, Person, Marriage } from "@/lib/turso";
 import type { SessionUser } from "@/lib/auth";
 import { getRelationLabel } from "@/lib/kinship";
@@ -31,6 +33,19 @@ import {
   PersonFormModal,
   type PersonFormMode,
 } from "@/components/AdminModals";
+
+const MIN_SCALE = 0.15;
+const MAX_SCALE = 2.0;
+
+function clampScale(value: number): number {
+  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
+}
+
+interface ViewportState {
+  x: number;
+  y: number;
+  scale: number;
+}
 
 const CLOSE_FAMILY_RELATIONS = new Set([
   "Bố",
@@ -67,6 +82,152 @@ function getThemeSnapshot(): boolean {
 
 function getServerThemeSnapshot(): boolean {
   return false;
+}
+
+let activeThemeTransitions = 0;
+
+/** Tách riêng nút chuyển Sáng/Tối để khi bấm KHÔNG làm re-render cả cây gia phả hàng trăm node */
+function ThemeToggleButton() {
+  const isDark = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    getServerThemeSnapshot
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", isDark);
+  }, [isDark]);
+
+  const toggleTheme = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    const next = !isDark;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const apply = () => {
+      window.localStorage.setItem("ft-theme", next ? "dark" : "light");
+      document.documentElement.classList.toggle("dark", next);
+      themeListeners.forEach((cb) => cb());
+    };
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+      };
+    };
+
+    const root = document.documentElement;
+    activeThemeTransitions += 1;
+    root.classList.add("theme-switching");
+
+    const cleanup = () => {
+      activeThemeTransitions = Math.max(0, activeThemeTransitions - 1);
+      if (activeThemeTransitions === 0) {
+        root.classList.remove("theme-switching");
+      }
+    };
+
+    if (typeof doc.startViewTransition === "function") {
+      const vt = doc.startViewTransition(() => {
+        flushSync(apply);
+      });
+
+      vt.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 460,
+              easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+              pseudoElement: "::view-transition-new(root)",
+            }
+          );
+        })
+        .catch(() => {
+          // Bỏ qua nếu người dùng bấm chuyển liên tục làm hủy transition trước đó
+        });
+
+      vt.finished.finally(cleanup);
+      return;
+    }
+
+    // Fallback GPU mượt cho trình duyệt chưa hỗ trợ View Transitions API
+    const oldBg =
+      getComputedStyle(root).getPropertyValue("--gb-bg0").trim() ||
+      (isDark ? "#282828" : "#faf8f3");
+    const overlay = document.createElement("div");
+    overlay.style.cssText = `position:fixed;inset:0;z-index:99999;pointer-events:none;background:${oldBg};will-change:opacity;`;
+    document.body.appendChild(overlay);
+
+    apply();
+
+    const anim = overlay.animate([{ opacity: 0.85 }, { opacity: 0 }], {
+      duration: 320,
+      easing: "cubic-bezier(0.4, 0, 0.2, 1)",
+      fill: "forwards",
+    });
+
+    anim.finished
+      .catch(() => {})
+      .finally(() => {
+        overlay.remove();
+        cleanup();
+      });
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={
+        isDark ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"
+      }
+      title={isDark ? "Gruvbox Sáng" : "Gruvbox Tối"}
+      className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] text-[var(--gb-yellow)] transition-transform hover:bg-[var(--gb-bg2)] active:scale-95"
+    >
+      {isDark ? (
+        <svg
+          key="sun"
+          viewBox="0 0 24 24"
+          className="animate-theme-icon h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <circle cx="12" cy="12" r="4" />
+          <path
+            strokeLinecap="round"
+            d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"
+          />
+        </svg>
+      ) : (
+        <svg
+          key="moon"
+          viewBox="0 0 24 24"
+          className="animate-theme-icon h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+          />
+        </svg>
+      )}
+    </button>
+  );
 }
 
 function getRelationPillStyle(relation: string, isFocus: boolean): string {
@@ -106,43 +267,40 @@ export default function FamilyTree({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
-  const isDark = useSyncExternalStore(
-    subscribeTheme,
-    getThemeSnapshot,
-    getServerThemeSnapshot
-  );
 
   const [focusId, setFocusId] = useState<number | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [lastDetailId, setLastDetailId] = useState<number | null>(null);
-  const [scale, setScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [isDragging, setIsDragging] = useState(false);
+  const [viewport, setViewport] = useState<ViewportState>({
+    x: 0,
+    y: 0,
+    scale: 1,
+  });
+  const [animateViewport, setAnimateViewport] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement>(null);
+  const pendingCenterRef = useRef(true);
+  const isPopupOpenRef = useRef(false);
   const dragging = useRef(false);
   const dragMoved = useRef(false);
   const lastPos = useRef({ x: 0, y: 0 });
   const activePointers = useRef(new Map<number, { x: number; y: number }>());
-  const lastPinchDist = useRef<number | null>(null);
-
-  // Đồng bộ class `dark` trên <html> theo theme Gruvbox hiện tại
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", isDark);
-  }, [isDark]);
-
-  const toggleTheme = () => {
-    const next = !isDark;
-    window.localStorage.setItem("ft-theme", next ? "dark" : "light");
-    document.documentElement.classList.toggle("dark", next);
-    themeListeners.forEach((cb) => cb());
-  };
+  const lastPinch = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+  } | null>(null);
 
   const refreshData = useCallback(
-    async (targetTreeId?: number) => {
-      const tid = targetTreeId ?? activeTreeId;
-      setIsSyncing(true);
+    async (options?: {
+      treeId?: number;
+      showOverlay?: boolean;
+      recenter?: boolean;
+    }) => {
+      const tid = options?.treeId ?? activeTreeId;
+      const showOverlay = options?.showOverlay ?? false;
       const start = Date.now();
+      if (showOverlay) setIsSyncing(true);
       try {
         const res = await fetch(`/api/people?tree_id=${tid}`, {
           cache: "no-store",
@@ -152,14 +310,19 @@ export default function FamilyTree({
           people: Person[];
           marriages: Marriage[];
         };
+        if (options?.recenter) {
+          pendingCenterRef.current = true;
+        }
         setPeople(data.people);
         setMarriages(data.marriages);
       } finally {
-        const elapsed = Date.now() - start;
-        if (elapsed < 450) {
-          await new Promise((r) => setTimeout(r, 450 - elapsed));
+        if (showOverlay) {
+          const elapsed = Date.now() - start;
+          if (elapsed < 400) {
+            await new Promise((r) => setTimeout(r, 400 - elapsed));
+          }
+          setIsSyncing(false);
         }
-        setIsSyncing(false);
       }
     },
     [activeTreeId]
@@ -176,7 +339,7 @@ export default function FamilyTree({
       setDeleteTarget(null);
       setShowExportMenu(false);
       window.history.replaceState(null, "", `/?tree=${tree.slug}`);
-      await refreshData(tree.id);
+      await refreshData({ treeId: tree.id, showOverlay: true, recenter: true });
     },
     [activeTreeId, refreshData]
   );
@@ -296,37 +459,146 @@ export default function FamilyTree({
   }, [people, focusPerson, peopleMap, marriages]);
 
   const centerTree = useCallback(
-    (targetScale?: number) => {
+    (options?: { scale?: number; animate?: boolean }) => {
       const container = canvasRef.current;
       if (!container) {
-        setScale(targetScale ?? 1);
-        setOffset({ x: 0, y: 0 });
+        setViewport({ x: 0, y: 0, scale: options?.scale ?? 1 });
         return;
       }
+
       const rect = container.getBoundingClientRect();
-      const autoScale =
-        targetScale ??
-        (rect.width < 640
-          ? Math.min(1, Math.max(0.45, +((rect.width - 24) / Math.min(width, 900)).toFixed(2)))
-          : 1);
-      const centeredX = Math.round((rect.width - width * autoScale) / 2);
-      const centeredY = Math.max(
-        16,
-        Math.round((rect.height - height * autoScale) / 2)
+      if (rect.width === 0 || rect.height === 0) return;
+
+      const isMobile = rect.width < 640;
+      const sidePanelOffset = !isMobile && isPopupOpenRef.current ? 400 : 0;
+      const availW = Math.max(200, rect.width - sidePanelOffset);
+      const availH = isMobile ? Math.max(200, rect.height - 72) : rect.height;
+
+      const padX = isMobile ? 28 : 56;
+      const padY = isMobile ? 32 : 48;
+
+      const fitScaleRaw = Math.min(
+        (availW - padX) / Math.max(width, 1),
+        (availH - padY) / Math.max(height, 1)
       );
-      setScale(autoScale);
-      setOffset({ x: centeredX, y: centeredY });
+
+      // Tự động co vừa khít cây vào khung nhìn (tối đa 100%, trên mobile giữ tối thiểu 35% để dễ chạm)
+      const minAutoScale = isMobile ? 0.35 : 0.18;
+      const nextScale =
+        options?.scale !== undefined
+          ? clampScale(options.scale)
+          : clampScale(
+              Math.min(1, Math.max(minAutoScale, +fitScaleRaw.toFixed(3)))
+            );
+
+      const scaledW = width * nextScale;
+      const scaledH = height * nextScale;
+
+      let nextX: number;
+      if (scaledW <= availW - 16) {
+        nextX = Math.round((availW - scaledW) / 2);
+      } else {
+        // Cây rộng hơn khung nhìn -> căn đúng vào giữa thế hệ gốc (Cụ tổ) thay vì giữa khoảng trống
+        const minGen = nodes.reduce(
+          (min, n) => Math.min(min, n.person.generation),
+          Infinity
+        );
+        const rootNodes = nodes.filter((n) => n.person.generation === minGen);
+        const anchorX =
+          rootNodes.length > 0
+            ? rootNodes.reduce((sum, n) => sum + n.x, 0) / rootNodes.length
+            : width / 2;
+        nextX = Math.round(availW / 2 - anchorX * nextScale);
+      }
+
+      const nextY =
+        scaledH <= availH - 16
+          ? Math.round((availH - scaledH) / 2)
+          : Math.round(padY / 2);
+
+      setAnimateViewport(options?.animate ?? false);
+      setViewport({ x: nextX, y: nextY, scale: nextScale });
     },
-    [width, height]
+    [width, height, nodes]
   );
 
+  // Phóng to / thu nhỏ xoay quanh đúng tâm khung nhìn (thay vì lệch về góc trên-trái 0,0)
+  const zoomToScale = useCallback((target: number | ((prev: number) => number)) => {
+    const container = canvasRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const sidePanelOffset =
+      rect.width >= 640 && isPopupOpenRef.current ? 400 : 0;
+    const centerX = (rect.width - sidePanelOffset) / 2;
+    const centerY = rect.height / 2;
+
+    setAnimateViewport(true);
+    setViewport((prev) => {
+      const rawNext =
+        typeof target === "function" ? target(prev.scale) : target;
+      const nextScale = clampScale(+rawNext.toFixed(3));
+      if (nextScale === prev.scale) return prev;
+      const ratio = nextScale / prev.scale;
+      return {
+        scale: nextScale,
+        x: centerX - (centerX - prev.x) * ratio,
+        y: centerY - (centerY - prev.y) * ratio,
+      };
+    });
+  }, []);
+
+  // Chỉ tự động căn giữa lần đầu tải trang hoặc khi chuyển tab Bên Nội / Bên Ngoại
   useEffect(() => {
-    centerTree();
+    if (pendingCenterRef.current) {
+      pendingCenterRef.current = false;
+      centerTree({ animate: false });
+    }
+  }, [centerTree, people]);
+
+  // Cuộn chuột / pinch trackpad với { passive: false } để zoom chính xác theo vị trí con trỏ
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest("aside")) return;
+
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const cursorX = e.clientX - rect.left;
+      const cursorY = e.clientY - rect.top;
+
+      let delta = e.deltaY;
+      if (e.deltaMode === 1) delta *= 24;
+      else if (e.deltaMode === 2) delta *= 240;
+      delta = Math.max(-120, Math.min(120, delta));
+
+      const factor = Math.exp(-delta * (e.ctrlKey ? 0.008 : 0.0022));
+
+      setAnimateViewport(false);
+      setViewport((prev) => {
+        const nextScale = clampScale(+(prev.scale * factor).toFixed(4));
+        if (nextScale === prev.scale) return prev;
+        const ratio = nextScale / prev.scale;
+        return {
+          scale: nextScale,
+          x: cursorX - (cursorX - prev.x) * ratio,
+          y: cursorY - (cursorY - prev.y) * ratio,
+        };
+      });
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       setIsInitialLoading(false);
-    }, 600);
+    }, 550);
     return () => window.clearTimeout(timer);
-  }, [centerTree]);
+  }, []);
 
   const openPerson = useCallback((id: number) => {
     setFocusId(id);
@@ -339,6 +611,10 @@ export default function FamilyTree({
     ? peopleMap.get(activeDetailId) ?? null
     : null;
   const isPopupOpen = detailId !== null && detailPerson !== null;
+
+  useEffect(() => {
+    isPopupOpenRef.current = isPopupOpen;
+  }, [isPopupOpen]);
 
   const detailRelatives = useMemo(() => {
     if (!detailPerson) return null;
@@ -378,9 +654,9 @@ export default function FamilyTree({
   }, [detailPerson, people, marriages, peopleMap]);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--gb-bg0)] text-[var(--gb-fg)] select-none transition-colors duration-300">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--gb-bg0)] text-[var(--gb-fg)] select-none">
       {/* Thanh tiêu đề Gruvbox (gọn gàng trên cả mobile và desktop) */}
-      <header className="z-20 flex items-center justify-between gap-2 border-b border-[var(--gb-border)] bg-[var(--gb-surface)]/92 px-3 py-2.5 shadow-xs backdrop-blur-md transition-colors duration-300 sm:px-5 sm:py-3">
+      <header className="z-20 flex items-center justify-between gap-2 border-b border-[var(--gb-border)] bg-[var(--gb-surface)]/92 px-3 py-2.5 shadow-xs backdrop-blur-md sm:px-5 sm:py-3">
         <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--gb-red)] to-[var(--gb-yellow-line)] text-sm font-bold text-[#fbf1c7] shadow-sm">
             GP
@@ -437,21 +713,22 @@ export default function FamilyTree({
           {/* Cụm Zoom & Căn giữa (Desktop trên header; Mobile nằm nổi ở đáy) */}
           <div className="hidden items-center gap-1 rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] p-1 text-[var(--gb-fg2)] md:flex">
             <button
-              onClick={() =>
-                setScale((s) => Math.max(0.25, +(s - 0.15).toFixed(2)))
-              }
+              onClick={() => zoomToScale((s) => s / 1.2)}
               aria-label="Thu nhỏ"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-base font-medium transition-colors hover:bg-[var(--gb-surface)]"
             >
               −
             </button>
-            <span className="w-10 text-center text-xs font-semibold tabular-nums text-[var(--gb-fg-muted)]">
-              {Math.round(scale * 100)}%
-            </span>
             <button
-              onClick={() =>
-                setScale((s) => Math.min(1.8, +(s + 0.15).toFixed(2)))
-              }
+              type="button"
+              onClick={() => zoomToScale(1)}
+              title="Đặt lại tỉ lệ 100%"
+              className="w-11 rounded-md py-1 text-center text-xs font-semibold tabular-nums text-[var(--gb-fg-muted)] transition-colors hover:bg-[var(--gb-surface)] hover:text-[var(--gb-fg)]"
+            >
+              {Math.round(viewport.scale * 100)}%
+            </button>
+            <button
+              onClick={() => zoomToScale((s) => s * 1.2)}
               aria-label="Phóng to"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-base font-medium transition-colors hover:bg-[var(--gb-surface)]"
             >
@@ -459,7 +736,8 @@ export default function FamilyTree({
             </button>
             <div className="mx-0.5 h-4 w-px bg-[var(--gb-border)]" />
             <button
-              onClick={() => centerTree()}
+              onClick={() => centerTree({ animate: true })}
+              title="Thu vừa khít và căn giữa toàn bộ gia phả"
               className="rounded-lg px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gb-surface)]"
             >
               Căn giữa
@@ -549,24 +827,8 @@ export default function FamilyTree({
             </div>
           )}
 
-          {/* Nút chuyển đổi Sáng / Tối (Gruvbox Light ↔ Dark) */}
-          <button
-            onClick={toggleTheme}
-            aria-label={isDark ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"}
-            title={isDark ? "Gruvbox Sáng" : "Gruvbox Tối"}
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] text-[var(--gb-yellow)] transition-all hover:bg-[var(--gb-bg2)] active:scale-95"
-          >
-            {isDark ? (
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="4" />
-                <path strokeLinecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
-              </svg>
-            ) : (
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-              </svg>
-            )}
-          </button>
+          {/* Nút chuyển đổi Sáng / Tối (tách component riêng + GPU View Transition) */}
+          <ThemeToggleButton />
 
           {/* Nút Đăng nhập / Đăng xuất */}
           {user ? (
@@ -592,33 +854,26 @@ export default function FamilyTree({
       <div
         ref={canvasRef}
         className="tree-canvas-bg relative flex-1 touch-none cursor-grab overflow-hidden active:cursor-grabbing"
-        onWheel={(e) => {
-          e.preventDefault();
-          const delta = e.deltaY < 0 ? 0.1 : -0.1;
-          setScale((s) =>
-            Math.min(1.8, Math.max(0.25, +(s + delta).toFixed(2)))
-          );
-        }}
         onPointerDown={(e) => {
           activePointers.current.set(e.pointerId, {
             x: e.clientX,
             y: e.clientY,
           });
+          setAnimateViewport(false);
           if (activePointers.current.size === 1) {
             dragging.current = true;
             dragMoved.current = false;
-            setIsDragging(true);
             lastPos.current = { x: e.clientX, y: e.clientY };
-            lastPinchDist.current = null;
+            lastPinch.current = null;
           } else if (activePointers.current.size === 2) {
             dragging.current = false;
             dragMoved.current = true;
-            setIsDragging(true);
             const pts = [...activePointers.current.values()];
-            lastPinchDist.current = Math.hypot(
-              pts[1].x - pts[0].x,
-              pts[1].y - pts[0].y
-            );
+            lastPinch.current = {
+              dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+              midX: (pts[0].x + pts[1].x) / 2,
+              midY: (pts[0].y + pts[1].y) / 2,
+            };
           }
         }}
         onPointerMove={(e) => {
@@ -631,29 +886,66 @@ export default function FamilyTree({
           if (activePointers.current.size === 2) {
             const pts = [...activePointers.current.values()];
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-            if (lastPinchDist.current && lastPinchDist.current > 0) {
-              const ratio = dist / lastPinchDist.current;
-              setScale((s) =>
-                Math.min(1.8, Math.max(0.25, +(s * ratio).toFixed(3)))
-              );
+            const midX = (pts[0].x + pts[1].x) / 2;
+            const midY = (pts[0].y + pts[1].y) / 2;
+
+            if (
+              lastPinch.current &&
+              lastPinch.current.dist > 0 &&
+              canvasRef.current
+            ) {
+              const rect = canvasRef.current.getBoundingClientRect();
+              const prevLocalX = lastPinch.current.midX - rect.left;
+              const prevLocalY = lastPinch.current.midY - rect.top;
+              const currLocalX = midX - rect.left;
+              const currLocalY = midY - rect.top;
+              const scaleFactor = dist / lastPinch.current.dist;
+
+              setViewport((prev) => {
+                const nextScale = clampScale(
+                  +(prev.scale * scaleFactor).toFixed(4)
+                );
+                const ratio = nextScale / prev.scale;
+                return {
+                  scale: nextScale,
+                  x: currLocalX - (prevLocalX - prev.x) * ratio,
+                  y: currLocalY - (prevLocalY - prev.y) * ratio,
+                };
+              });
             }
-            lastPinchDist.current = dist;
+            lastPinch.current = { dist, midX, midY };
             return;
           }
 
           if (!dragging.current) return;
           const dx = e.clientX - lastPos.current.x;
           const dy = e.clientY - lastPos.current.y;
-          if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          if (!dragMoved.current && (Math.abs(dx) > 4 || Math.abs(dy) > 4)) {
             dragMoved.current = true;
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // Bỏ qua nếu pointer không thể capture
+            }
           }
           lastPos.current = { x: e.clientX, y: e.clientY };
-          setOffset((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
+          setViewport((prev) => ({
+            ...prev,
+            x: prev.x + dx,
+            y: prev.y + dy,
+          }));
         }}
         onPointerUp={(e) => {
           activePointers.current.delete(e.pointerId);
+          if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+            try {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            } catch {
+              // Bỏ qua
+            }
+          }
           if (activePointers.current.size < 2) {
-            lastPinchDist.current = null;
+            lastPinch.current = null;
           }
           if (activePointers.current.size === 1) {
             const remaining = [...activePointers.current.values()][0];
@@ -661,21 +953,12 @@ export default function FamilyTree({
             dragging.current = true;
           } else {
             dragging.current = false;
-            setIsDragging(false);
           }
         }}
         onPointerCancel={(e) => {
           activePointers.current.delete(e.pointerId);
-          lastPinchDist.current = null;
+          lastPinch.current = null;
           dragging.current = false;
-          setIsDragging(false);
-        }}
-        onPointerLeave={(e) => {
-          if (e.pointerType === "mouse") {
-            activePointers.current.delete(e.pointerId);
-            dragging.current = false;
-            setIsDragging(false);
-          }
         }}
         onClick={() => {
           if (!dragMoved.current) {
@@ -723,14 +1006,14 @@ export default function FamilyTree({
         ) : (
           <div
             className={`origin-top-left will-change-transform ${
-              isDragging
-                ? "transition-none"
-                : "transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              animateViewport
+                ? "transition-transform duration-280 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                : "transition-none"
             }`}
             style={{
               width,
               height,
-              transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+              transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
             }}
           >
           {/* Lớp 1: Đường nối bo góc & đường hôn nhân */}
@@ -866,7 +1149,7 @@ export default function FamilyTree({
                     top: y - RADIUS,
                     width: NODE_WIDTH,
                   }}
-                  className="group absolute flex flex-col items-center transition-transform duration-200 ease-out hover:-translate-y-0.5 focus:outline-none"
+                  className="animate-content-in group absolute flex flex-col items-center transition-[left,top,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 focus:outline-none"
                 >
                   <PersonAvatar
                     person={person}
@@ -985,21 +1268,22 @@ export default function FamilyTree({
             className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)]/92 p-1.5 text-[var(--gb-fg2)] shadow-lg backdrop-blur-md md:hidden"
           >
             <button
-              onClick={() =>
-                setScale((s) => Math.max(0.25, +(s - 0.15).toFixed(2)))
-              }
+              onClick={() => zoomToScale((s) => s / 1.2)}
               aria-label="Thu nhỏ"
               className="flex h-8 w-8 items-center justify-center rounded-xl text-base font-semibold active:bg-[var(--gb-bg2)]"
             >
               −
             </button>
-            <span className="w-11 text-center text-xs font-semibold tabular-nums text-[var(--gb-fg-muted)]">
-              {Math.round(scale * 100)}%
-            </span>
             <button
-              onClick={() =>
-                setScale((s) => Math.min(1.8, +(s + 0.15).toFixed(2)))
-              }
+              type="button"
+              onClick={() => zoomToScale(1)}
+              title="Đặt lại tỉ lệ 100%"
+              className="w-11 rounded-lg py-1 text-center text-xs font-semibold tabular-nums text-[var(--gb-fg-muted)] active:bg-[var(--gb-bg2)]"
+            >
+              {Math.round(viewport.scale * 100)}%
+            </button>
+            <button
+              onClick={() => zoomToScale((s) => s * 1.2)}
               aria-label="Phóng to"
               className="flex h-8 w-8 items-center justify-center rounded-xl text-base font-semibold active:bg-[var(--gb-bg2)]"
             >
@@ -1007,7 +1291,7 @@ export default function FamilyTree({
             </button>
             <div className="mx-0.5 h-5 w-px bg-[var(--gb-border)]" />
             <button
-              onClick={() => centerTree()}
+              onClick={() => centerTree({ animate: true })}
               className="rounded-xl px-2.5 py-1.5 text-xs font-semibold active:bg-[var(--gb-bg2)]"
             >
               Căn giữa
@@ -1293,10 +1577,9 @@ export default function FamilyTree({
       {showLogin && (
         <LoginModal
           onClose={() => setShowLogin(false)}
-          onSuccess={async (loggedInUser) => {
+          onSuccess={(loggedInUser) => {
             setUser(loggedInUser);
             setShowLogin(false);
-            await refreshData();
           }}
         />
       )}
@@ -1308,8 +1591,11 @@ export default function FamilyTree({
           people={people}
           onClose={() => setFormMode(null)}
           onSaved={async (savedId) => {
+            if (people.length === 0) {
+              pendingCenterRef.current = true;
+            }
+            await refreshData({ showOverlay: false });
             setFormMode(null);
-            await refreshData();
             if (savedId) {
               setDetailId(savedId);
               setLastDetailId(savedId);

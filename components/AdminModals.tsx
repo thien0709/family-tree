@@ -217,7 +217,7 @@ export function PersonFormModal({
   treeId: number;
   people: Person[];
   onClose: () => void;
-  onSaved: (savedPersonId?: number) => void;
+  onSaved: (savedPersonId?: number) => Promise<void> | void;
 }) {
   const initial = (() => {
     if (mode.type === "edit") {
@@ -405,7 +405,7 @@ export function PersonFormModal({
         return;
       }
 
-      onSaved(mode.type === "edit" ? mode.person.id : data.id);
+      await onSaved(mode.type === "edit" ? mode.person.id : data.id);
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {

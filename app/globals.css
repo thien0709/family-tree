@@ -63,11 +63,53 @@ html.dark {
   --font-mono: var(--font-geist-mono);
 }
 
+html {
+  background-color: var(--gb-bg0);
+}
+
 body {
   background: var(--gb-bg0);
   color: var(--gb-fg);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
-  transition: background-color 250ms ease, color 250ms ease;
+}
+
+/* Tắt toàn bộ transition lẻ tẻ trên hàng trăm node khi đổi theme để không gây khựng CPU */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Chuyển Sáng <-> Tối bằng hiệu ứng lan tròn từ nút bấm trên GPU (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Hiệu ứng xoay nhẹ cho icon mặt trời / mặt trăng khi chuyển chế độ */
+@keyframes themeIconPop {
+  0% {
+    opacity: 0;
+    transform: rotate(-45deg) scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.animate-theme-icon {
+  animation: themeIconPop 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Ẩn nút con mắt mặc định của trình duyệt Edge để không bị trùng icon */
@@ -81,7 +123,6 @@ input[type="password"]::-ms-clear {
   background-color: var(--gb-bg0);
   background-image: radial-gradient(var(--gb-dot) 1.15px, transparent 1.15px);
   background-size: 24px 24px;
-  transition: background-color 280ms ease;
 }
 
 /* Animation đổi nhãn xưng hô mượt mà */
