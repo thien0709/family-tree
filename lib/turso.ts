@@ -25,7 +25,6 @@ export interface Person {
   father_id: number | null;
   mother_id: number | null;
   note: string | null;
-  deleted_at?: string | null;
 }
 
 export interface Marriage {

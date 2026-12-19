@@ -199,8 +199,7 @@ CREATE TABLE IF NOT EXISTS people (
   avatar TEXT,
   father_id INTEGER REFERENCES people(id),
   mother_id INTEGER REFERENCES people(id),
-  note TEXT,
-  deleted_at TEXT DEFAULT NULL
+  note TEXT
 );
 
 CREATE TABLE IF NOT EXISTS marriages (

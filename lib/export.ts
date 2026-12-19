@@ -112,10 +112,7 @@ export function exportFamilyJson(people: Person[], marriages: Marriage[]) {
     exported_at: new Date().toISOString(),
     total_people: people.length,
     total_marriages: marriages.length,
-    people: people.map(({ deleted_at: _unused, ...rest }) => {
-      void _unused;
-      return rest;
-    }),
+    people,
     marriages,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {

@@ -10,7 +10,7 @@ export async function GET(req: Request) {
 
     const [activeRes, marriagesRes] = await Promise.all([
       turso.execute({
-        sql: "SELECT * FROM people WHERE tree_id = ? AND deleted_at IS NULL ORDER BY generation, birth_order, id",
+        sql: "SELECT * FROM people WHERE tree_id = ? ORDER BY generation, birth_order, id",
         args: [treeId],
       }),
       turso.execute({

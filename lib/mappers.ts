@@ -29,7 +29,6 @@ export function mapPerson(r: Record<string, unknown>): Person {
         ? Number(r.mother_id)
         : null,
     note: r.note ? String(r.note) : null,
-    deleted_at: r.deleted_at ? String(r.deleted_at) : null,
   };
 }
 

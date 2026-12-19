@@ -75,7 +75,7 @@ export async function PATCH(
                 father_id = ?,
                 mother_id = ?,
                 note = ?
-            WHERE id = ? AND deleted_at IS NULL`,
+            WHERE id = ?`,
       args: [
         fullName,
         gender,
