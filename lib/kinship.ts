@@ -203,6 +203,21 @@ function getBloodRelation(
     return isOlder ? "Ông bác" : "Ông chú";
   }
 
+  // 5b. Cụ bác / Cụ chú / Cụ o / Cụ cậu / Cụ dì (anh chị em ruột của Cụ)
+  if (up === 4 && down === 1) {
+    const greatGrandParent = aPath.childUnderAncestorId
+      ? peopleMap.get(aPath.childUnderAncestorId)
+      : null;
+    const isOlder = greatGrandParent
+      ? compareRank(target, greatGrandParent) < 0
+      : false;
+    if (greatGrandParent?.gender === "F") {
+      return isMale ? "Cụ cậu" : "Cụ dì";
+    }
+    if (!isMale) return "Cụ o";
+    return isOlder ? "Cụ bác" : "Cụ chú";
+  }
+
   // 6. Cháu (con của anh/chị/em ruột)
   if (up === 1 && down === 2) {
     return isMale ? "Cháu trai" : "Cháu gái";
@@ -241,6 +256,18 @@ function getBloodRelation(
   }
   if (diff === -2) {
     return isMale ? "Chắt trai" : "Chắt gái";
+  }
+  if (diff === 3) {
+    return isMale ? "Cụ ông họ" : "Cụ bà họ";
+  }
+  if (diff === -3) {
+    return "Chút";
+  }
+  if (diff >= 4) {
+    return isMale ? "Kỵ ông" : "Kỵ bà";
+  }
+  if (diff <= -4) {
+    return "Chít";
   }
 
   return null;
@@ -293,6 +320,28 @@ function mapSpouseOfRelation(rel: string, spouseGender: "M" | "F"): string | nul
       return "Bà mợ";
     case "Bà dì":
       return "Ông dượng";
+    case "Cụ bác":
+      return "Cụ bác gái";
+    case "Cụ chú":
+      return "Cụ thím";
+    case "Cụ o":
+      return "Cụ dượng";
+    case "Cụ cậu":
+      return "Cụ mợ";
+    case "Cụ dì":
+      return "Cụ dượng";
+    case "Ông họ":
+      return "Bà họ";
+    case "Bà họ":
+      return "Ông họ";
+    case "Cụ ông họ":
+      return "Cụ bà họ";
+    case "Cụ bà họ":
+      return "Cụ ông họ";
+    case "Kỵ ông":
+      return "Kỵ bà";
+    case "Kỵ bà":
+      return "Kỵ ông";
     case "Anh họ":
       return "Chị dâu họ";
     case "Chị họ":

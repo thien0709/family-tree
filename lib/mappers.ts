@@ -1,8 +1,17 @@
-import type { Person, Marriage } from "@/lib/turso";
+import type { FamilyTreeMeta, Person, Marriage } from "@/lib/turso";
+
+export function mapTree(r: Record<string, unknown>): FamilyTreeMeta {
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    slug: String(r.slug),
+  };
+}
 
 export function mapPerson(r: Record<string, unknown>): Person {
   return {
     id: Number(r.id),
+    tree_id: Number(r.tree_id ?? 1),
     full_name: String(r.full_name),
     gender: (r.gender === "F" ? "F" : "M") as "M" | "F",
     generation: Number(r.generation),
@@ -27,6 +36,7 @@ export function mapPerson(r: Record<string, unknown>): Person {
 export function mapMarriage(r: Record<string, unknown>): Marriage {
   return {
     id: Number(r.id),
+    tree_id: Number(r.tree_id ?? 1),
     husband_id: Number(r.husband_id),
     wife_id: Number(r.wife_id),
     marriage_order: Number(r.marriage_order ?? 1),

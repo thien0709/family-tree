@@ -1,31 +1,31 @@
 @import "tailwindcss";
 
-/* Gruvbox Light (mặc định - ấm áp, cổ điển) */
+/* Gruvbox Light (tinh chỉnh tông trắng ngà dịu mắt, bớt ngả vàng) */
 :root {
-  --gb-bg0: #fbf1c7;
-  --gb-surface: #f9f5d7;
-  --gb-bg1: #f2e5bc;
-  --gb-bg2: #ebdbb2;
-  --gb-border: #d5c4a1;
-  --gb-dot: #d5c4a1;
+  --gb-bg0: #faf8f3;
+  --gb-surface: #ffffff;
+  --gb-bg1: #f3efe6;
+  --gb-bg2: #e7e1d5;
+  --gb-border: #ddd6c7;
+  --gb-dot: #d8d2c5;
   --gb-fg: #282828;
   --gb-fg2: #3c3836;
   --gb-fg-muted: #665c54;
   --gb-red: #cc241d;
   --gb-red-hover: #9d0006;
-  --gb-red-soft: rgba(204, 36, 29, 0.12);
+  --gb-red-soft: rgba(204, 36, 29, 0.1);
   --gb-yellow: #b57614;
   --gb-yellow-line: #d79921;
-  --gb-yellow-soft: rgba(215, 153, 33, 0.18);
+  --gb-yellow-soft: rgba(215, 153, 33, 0.14);
   --gb-green: #79740e;
-  --gb-green-soft: rgba(152, 151, 26, 0.16);
+  --gb-green-soft: rgba(121, 116, 14, 0.13);
   --gb-blue: #076678;
-  --gb-blue-soft: rgba(7, 102, 120, 0.13);
+  --gb-blue-soft: rgba(7, 102, 120, 0.11);
   --gb-purple: #8f3f71;
-  --gb-purple-soft: rgba(143, 63, 113, 0.13);
-  --gb-branch: #bdae93;
+  --gb-purple-soft: rgba(143, 63, 113, 0.11);
+  --gb-branch: #bfb8aa;
   --gb-divorce: #928374;
-  --gb-glow: rgba(204, 36, 29, 0.22);
+  --gb-glow: rgba(204, 36, 29, 0.2);
 }
 
 /* Gruvbox Dark (dịu mắt, tương phản chuẩn) */
@@ -68,6 +68,12 @@ body {
   color: var(--gb-fg);
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
   transition: background-color 250ms ease, color 250ms ease;
+}
+
+/* Ẩn nút con mắt mặc định của trình duyệt Edge để không bị trùng icon */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }
 
 /* Nền chấm Gruvbox */

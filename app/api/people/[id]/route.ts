@@ -121,17 +121,34 @@ export async function DELETE(
   }
 
   try {
-    // Soft delete: chỉ đánh dấu thời gian xóa, không xóa cứng bản ghi
-    await turso.execute({
-      sql: "UPDATE people SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL",
-      args: [personId],
-    });
+    // Gỡ liên kết khóa ngoại ở con cái và bảng hôn nhân trước khi xóa vĩnh viễn
+    await turso.batch(
+      [
+        {
+          sql: "UPDATE people SET father_id = NULL WHERE father_id = ?",
+          args: [personId],
+        },
+        {
+          sql: "UPDATE people SET mother_id = NULL WHERE mother_id = ?",
+          args: [personId],
+        },
+        {
+          sql: "DELETE FROM marriages WHERE husband_id = ? OR wife_id = ?",
+          args: [personId, personId],
+        },
+        {
+          sql: "DELETE FROM people WHERE id = ?",
+          args: [personId],
+        },
+      ],
+      "write"
+    );
 
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/people/[id] error:", err);
     return NextResponse.json(
-      { error: "Không thể xóa thành viên. Hãy chắc chắn đã thêm cột deleted_at trong Turso." },
+      { error: "Không thể xóa thành viên khỏi cơ sở dữ liệu." },
       { status: 500 }
     );
   }

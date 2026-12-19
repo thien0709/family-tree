@@ -63,6 +63,7 @@ export function LoginModal({
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -96,24 +97,28 @@ export function LoginModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-content-in w-full max-w-sm rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)] p-6 text-[var(--gb-fg)] shadow-2xl select-text"
+        className="animate-content-in w-full max-w-[360px] rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)] p-6 text-[var(--gb-fg)] shadow-xl select-text"
       >
-        <div className="flex items-center justify-between">
+        <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold">Đăng nhập quản trị</h2>
-            <p className="mt-0.5 text-xs text-[var(--gb-fg-muted)]">
-              Dành cho quản trị viên chỉnh sửa gia phả
+            <h2 className="text-base font-semibold tracking-tight text-[var(--gb-fg)]">
+              Đăng nhập
+            </h2>
+            <p className="mt-1 text-xs text-[var(--gb-fg-muted)]">
+              Dành cho quản trị viên gia phả
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--gb-fg-muted)] hover:bg-[var(--gb-bg1)] hover:text-[var(--gb-fg)]"
+            aria-label="Đóng"
+            className="rounded-lg p-1 text-sm text-[var(--gb-fg-muted)] transition-colors hover:bg-[var(--gb-bg1)] hover:text-[var(--gb-fg)]"
           >
             ✕
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
             <label className="block text-xs font-medium text-[var(--gb-fg-muted)]">
               Tên đăng nhập
@@ -122,38 +127,78 @@ export function LoginModal({
               type="text"
               required
               autoFocus
+              autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="admin"
-              className={inputCls}
+              className="mt-1.5 w-full rounded-lg border border-[var(--gb-border)] bg-[var(--gb-bg0)] px-3 py-2 text-sm text-[var(--gb-fg)] placeholder:text-[var(--gb-fg-muted)]/60 outline-none transition-colors focus:border-[var(--gb-fg-muted)]"
             />
           </div>
+
           <div>
             <label className="block text-xs font-medium text-[var(--gb-fg-muted)]">
               Mật khẩu
             </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className={inputCls}
-            />
+            <div className="relative mt-1.5">
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg border border-[var(--gb-border)] bg-[var(--gb-bg0)] py-2 pr-9 pl-3 text-sm text-[var(--gb-fg)] placeholder:text-[var(--gb-fg-muted)]/60 outline-none transition-colors focus:border-[var(--gb-fg-muted)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute inset-y-0 right-2 flex items-center px-1 text-[var(--gb-fg-muted)] transition-colors hover:text-[var(--gb-fg)]"
+              >
+                {showPassword ? (
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M3 3l18 18M10.58 10.58A2 2 0 0 0 13.42 13.42M9.88 5.09A10.94 10.94 0 0 1 12 5c5 0 9.27 3.11 11 7-0.63 1.41-1.56 2.66-2.72 3.66M6.61 6.61C4.62 7.89 3.06 9.78 2 12c1.73 3.89 6 7 10 7 1.61 0 3.14-.36 4.5-1.01"
+                    />
+                  </svg>
+                ) : (
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"
+                    />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                )}
+              </button>
+            </div>
           </div>
 
           {error && (
-            <div className="rounded-xl border border-[var(--gb-red)]/30 bg-[var(--gb-red-soft)] px-3 py-2 text-xs text-[var(--gb-red)]">
-              {error}
-            </div>
+            <p className="text-xs text-[var(--gb-red)]">{error}</p>
           )}
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-xl bg-[var(--gb-red)] py-2.5 text-sm font-semibold text-[#fbf1c7] shadow-sm transition-colors hover:bg-[var(--gb-red-hover)] disabled:opacity-60"
+            className="w-full rounded-lg bg-[var(--gb-fg)] py-2 text-sm font-medium text-[var(--gb-bg0)] transition-opacity hover:opacity-90 disabled:opacity-50"
           >
-            {loading ? "Đang xác thực..." : "Đăng nhập"}
+            {loading ? "Đang đăng nhập..." : "Đăng nhập"}
           </button>
         </form>
       </div>
@@ -163,11 +208,13 @@ export function LoginModal({
 
 export function PersonFormModal({
   mode,
+  treeId,
   people,
   onClose,
   onSaved,
 }: {
   mode: PersonFormMode;
+  treeId: number;
   people: Person[];
   onClose: () => void;
   onSaved: (savedPersonId?: number) => void;
@@ -324,6 +371,7 @@ export function PersonFormModal({
     setSaving(true);
     try {
       const payload = {
+        tree_id: treeId,
         full_name: fullName.trim(),
         gender,
         generation: Number(generation),
@@ -708,6 +756,95 @@ export function PersonFormModal({
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+export function DeleteConfirmModal({
+  person,
+  childCount,
+  loading,
+  onCancel,
+  onConfirm,
+}: {
+  person: Person;
+  childCount: number;
+  loading: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div
+      onClick={() => {
+        if (!loading) onCancel();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="animate-content-in w-full max-w-sm rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)] p-5 text-[var(--gb-fg)] shadow-2xl select-text"
+      >
+        <div className="flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gb-red-soft)] text-[var(--gb-red)]">
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+              />
+            </svg>
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-[var(--gb-fg)]">
+              Xóa vĩnh viễn thành viên?
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--gb-fg-muted)]">
+              Bạn sắp xóa vĩnh viễn{" "}
+              <strong className="text-[var(--gb-fg)]">
+                {person.full_name}
+              </strong>{" "}
+              (Đời thứ {person.generation}) khỏi cơ sở dữ liệu. Hành động này{" "}
+              <strong className="text-[var(--gb-red)]">
+                không thể khôi phục
+              </strong>
+              .
+            </p>
+          </div>
+        </div>
+
+        {childCount > 0 && (
+          <div className="mt-3.5 rounded-xl border border-[var(--gb-yellow-line)]/40 bg-[var(--gb-yellow-soft)] px-3 py-2 text-xs text-[var(--gb-yellow)]">
+            Lưu ý: Thành viên này đang có <strong>{childCount} người con</strong>{" "}
+            trong gia phả. Liên kết cha/mẹ và hôn nhân của người này cũng sẽ bị
+            gỡ bỏ.
+          </div>
+        )}
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onCancel}
+            className="rounded-xl border border-[var(--gb-border)] px-4 py-2 text-xs font-medium text-[var(--gb-fg-muted)] transition-colors hover:bg-[var(--gb-bg1)] disabled:opacity-50"
+          >
+            Hủy
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onConfirm}
+            className="rounded-xl bg-[var(--gb-red)] px-4 py-2 text-xs font-semibold text-[#fbf1c7] shadow-sm transition-colors hover:bg-[var(--gb-red-hover)] disabled:opacity-60"
+          >
+            {loading ? "Đang xóa..." : "Xóa vĩnh viễn"}
+          </button>
+        </div>
       </div>
     </div>
   );

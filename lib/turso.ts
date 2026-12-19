@@ -5,8 +5,15 @@ export const turso = createClient({
   authToken: process.env.TURSO_AUTH_TOKEN!,
 });
 
+export interface FamilyTreeMeta {
+  id: number;
+  name: string;
+  slug: string;
+}
+
 export interface Person {
   id: number;
+  tree_id: number;
   full_name: string;
   gender: "M" | "F";
   generation: number;
@@ -23,6 +30,7 @@ export interface Person {
 
 export interface Marriage {
   id: number;
+  tree_id: number;
   husband_id: number;
   wife_id: number;
   marriage_order: number;

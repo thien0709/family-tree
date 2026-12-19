@@ -3,13 +3,20 @@ import { turso } from "@/lib/turso";
 import { getCurrentUser } from "@/lib/auth";
 import { extractBirthYear, mapMarriage, mapPerson } from "@/lib/mappers";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const { searchParams } = new URL(req.url);
+    const treeId = Math.max(1, Number(searchParams.get("tree_id") || 1));
+
     const [activeRes, marriagesRes] = await Promise.all([
-      turso.execute(
-        "SELECT * FROM people WHERE deleted_at IS NULL ORDER BY generation, birth_order, id"
-      ),
-      turso.execute("SELECT * FROM marriages ORDER BY marriage_order, id"),
+      turso.execute({
+        sql: "SELECT * FROM people WHERE tree_id = ? AND deleted_at IS NULL ORDER BY generation, birth_order, id",
+        args: [treeId],
+      }),
+      turso.execute({
+        sql: "SELECT * FROM marriages WHERE tree_id = ? ORDER BY marriage_order, id",
+        args: [treeId],
+      }),
     ]);
 
     return NextResponse.json({
@@ -36,6 +43,7 @@ export async function POST(req: Request) {
 
   try {
     const body = (await req.json()) as {
+      tree_id?: number;
       full_name?: string;
       gender?: "M" | "F";
       generation?: number;
@@ -68,12 +76,16 @@ export async function POST(req: Request) {
       );
     }
 
+    const treeId = Math.max(1, Number(body.tree_id || 1));
     const gender: "M" | "F" = body.gender === "F" ? "F" : "M";
     let generation = Math.max(1, Number(body.generation || 1));
 
-    // Nếu thêm bố/mẹ cho người đang ở Đời 1 => đẩy toàn bộ đời hiện có lên +1 để bố/mẹ mới là Đời 1
+    // Nếu thêm bố/mẹ cho người đang ở Đời 1 => chỉ đẩy đời của đúng gia phả (tree_id) này lên +1
     if (body.parent_of_id && Number(body.generation) <= 0) {
-      await turso.execute("UPDATE people SET generation = generation + 1");
+      await turso.execute({
+        sql: "UPDATE people SET generation = generation + 1 WHERE tree_id = ?",
+        args: [treeId],
+      });
       generation = 1;
     }
 
@@ -87,11 +99,12 @@ export async function POST(req: Request) {
 
     const insertRes = await turso.execute({
       sql: `INSERT INTO people (
-              full_name, gender, generation, birth_order,
+              tree_id, full_name, gender, generation, birth_order,
               birth_year, birth_date, death_lunar, avatar,
               father_id, mother_id, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
+        treeId,
         fullName,
         gender,
         generation,
@@ -155,14 +168,13 @@ export async function POST(req: Request) {
 
         try {
           await turso.execute({
-            sql: "INSERT INTO marriages (husband_id, wife_id, marriage_order, status) VALUES (?, ?, ?, ?)",
-            args: [husbandId, wifeId, nextOrder, mStatus],
+            sql: "INSERT INTO marriages (tree_id, husband_id, wife_id, marriage_order, status) VALUES (?, ?, ?, ?, ?)",
+            args: [treeId, husbandId, wifeId, nextOrder, mStatus],
           });
         } catch {
-          // Fallback nếu bảng marriages chưa chạy ALTER TABLE thêm cột status
           await turso.execute({
-            sql: "INSERT INTO marriages (husband_id, wife_id, marriage_order) VALUES (?, ?, ?)",
-            args: [husbandId, wifeId, nextOrder],
+            sql: "INSERT INTO marriages (tree_id, husband_id, wife_id, marriage_order) VALUES (?, ?, ?, ?)",
+            args: [treeId, husbandId, wifeId, nextOrder],
           });
         }
       }
@@ -189,8 +201,8 @@ export async function POST(req: Request) {
           });
           if (existingMotherId) {
             await turso.execute({
-              sql: "INSERT INTO marriages (husband_id, wife_id, marriage_order) VALUES (?, ?, 1)",
-              args: [newId, existingMotherId],
+              sql: "INSERT INTO marriages (tree_id, husband_id, wife_id, marriage_order, status) VALUES (?, ?, ?, 1, 'married')",
+              args: [treeId, newId, existingMotherId],
             });
           }
         } else {
@@ -200,8 +212,8 @@ export async function POST(req: Request) {
           });
           if (existingFatherId) {
             await turso.execute({
-              sql: "INSERT INTO marriages (husband_id, wife_id, marriage_order) VALUES (?, ?, 1)",
-              args: [existingFatherId, newId],
+              sql: "INSERT INTO marriages (tree_id, husband_id, wife_id, marriage_order, status) VALUES (?, ?, ?, 1, 'married')",
+              args: [treeId, existingFatherId, newId],
             });
           }
         }

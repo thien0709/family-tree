@@ -1,37 +1,65 @@
 import { Suspense } from "react";
-import { turso } from "@/lib/turso";
+import { turso, type FamilyTreeMeta } from "@/lib/turso";
 import { getCurrentUser } from "@/lib/auth";
-import { mapMarriage, mapPerson } from "@/lib/mappers";
+import { mapMarriage, mapPerson, mapTree } from "@/lib/mappers";
 import FamilyTree from "@/components/FamilyTree";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 
-async function FamilyTreeLoader() {
-  const currentUser = await getCurrentUser();
+const DEFAULT_TREES: FamilyTreeMeta[] = [
+  { id: 1, name: "Bên Nội", slug: "ben-noi" },
+  { id: 2, name: "Bên Ngoại", slug: "ben-ngoai" },
+];
 
-  let peopleRows: Record<string, unknown>[] = [];
+async function FamilyTreeLoader({
+  searchParamsPromise,
+}: {
+  searchParamsPromise: Promise<{ tree?: string }>;
+}) {
+  const [currentUser, searchParams] = await Promise.all([
+    getCurrentUser(),
+    searchParamsPromise,
+  ]);
+
+  let trees: FamilyTreeMeta[] = DEFAULT_TREES;
   try {
-    const activeRes = await turso.execute(
-      "SELECT * FROM people WHERE deleted_at IS NULL ORDER BY generation, birth_order, id"
+    const treesRes = await turso.execute(
+      "SELECT id, name, slug FROM trees ORDER BY id"
     );
-    peopleRows = activeRes.rows as unknown as Record<string, unknown>[];
+    if (treesRes.rows.length > 0) {
+      trees = (treesRes.rows as unknown as Record<string, unknown>[]).map(
+        mapTree
+      );
+    }
   } catch {
-    const fallbackRes = await turso.execute(
-      "SELECT * FROM people ORDER BY generation, birth_order, id"
-    );
-    peopleRows = fallbackRes.rows as unknown as Record<string, unknown>[];
+    // Fallback mặc định Bên Nội / Bên Ngoại
   }
 
-  const marriagesRes = await turso.execute(
-    "SELECT * FROM marriages ORDER BY marriage_order, id"
-  );
+  const requestedSlug = searchParams?.tree;
+  const activeTree =
+    trees.find((t) => t.slug === requestedSlug) ?? trees[0] ?? DEFAULT_TREES[0];
 
-  const people = peopleRows.map(mapPerson);
+  const [peopleRes, marriagesRes] = await Promise.all([
+    turso.execute({
+      sql: "SELECT * FROM people WHERE tree_id = ? AND deleted_at IS NULL ORDER BY generation, birth_order, id",
+      args: [activeTree.id],
+    }),
+    turso.execute({
+      sql: "SELECT * FROM marriages WHERE tree_id = ? ORDER BY marriage_order, id",
+      args: [activeTree.id],
+    }),
+  ]);
+
+  const people = (peopleRes.rows as unknown as Record<string, unknown>[]).map(
+    mapPerson
+  );
   const marriages = (
     marriagesRes.rows as unknown as Record<string, unknown>[]
   ).map(mapMarriage);
 
   return (
     <FamilyTree
+      trees={trees}
+      initialTreeId={activeTree.id}
       people={people}
       marriages={marriages}
       initialUser={currentUser}
@@ -39,10 +67,14 @@ async function FamilyTreeLoader() {
   );
 }
 
-export default function HomePage() {
+export default function HomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tree?: string }>;
+}) {
   return (
     <Suspense fallback={<LoadingOverlay label="Đang tải gia phả..." />}>
-      <FamilyTreeLoader />
+      <FamilyTreeLoader searchParamsPromise={searchParams} />
     </Suspense>
   );
 }

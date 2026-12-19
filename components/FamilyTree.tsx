@@ -8,7 +8,7 @@ import {
   useCallback,
   useSyncExternalStore,
 } from "react";
-import type { Person, Marriage } from "@/lib/turso";
+import type { FamilyTreeMeta, Person, Marriage } from "@/lib/turso";
 import type { SessionUser } from "@/lib/auth";
 import { getRelationLabel } from "@/lib/kinship";
 import {
@@ -26,6 +26,7 @@ import {
   exportFamilyTreePrintable,
 } from "@/lib/export";
 import {
+  DeleteConfirmModal,
   LoginModal,
   PersonFormModal,
   type PersonFormMode,
@@ -79,20 +80,29 @@ function getRelationPillStyle(relation: string, isFocus: boolean): string {
 }
 
 export default function FamilyTree({
+  trees,
+  initialTreeId,
   people: initialPeople,
   marriages: initialMarriages,
   initialUser = null,
 }: {
+  trees: FamilyTreeMeta[];
+  initialTreeId: number;
   people: Person[];
   marriages: Marriage[];
   initialUser?: SessionUser | null;
 }) {
+  const [activeTreeId, setActiveTreeId] = useState<number>(initialTreeId);
   const [people, setPeople] = useState<Person[]>(initialPeople);
   const [marriages, setMarriages] = useState<Marriage[]>(initialMarriages);
   const [user, setUser] = useState<SessionUser | null>(initialUser);
   const [showLogin, setShowLogin] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [formMode, setFormMode] = useState<PersonFormMode | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    person: Person;
+    childCount: number;
+  } | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -113,6 +123,8 @@ export default function FamilyTree({
   const dragging = useRef(false);
   const dragMoved = useRef(false);
   const lastPos = useRef({ x: 0, y: 0 });
+  const activePointers = useRef(new Map<number, { x: number; y: number }>());
+  const lastPinchDist = useRef<number | null>(null);
 
   // Đồng bộ class `dark` trên <html> theo theme Gruvbox hiện tại
   useEffect(() => {
@@ -126,26 +138,48 @@ export default function FamilyTree({
     themeListeners.forEach((cb) => cb());
   };
 
-  const refreshData = useCallback(async () => {
-    setIsSyncing(true);
-    const start = Date.now();
-    try {
-      const res = await fetch("/api/people", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        people: Person[];
-        marriages: Marriage[];
-      };
-      setPeople(data.people);
-      setMarriages(data.marriages);
-    } finally {
-      const elapsed = Date.now() - start;
-      if (elapsed < 450) {
-        await new Promise((r) => setTimeout(r, 450 - elapsed));
+  const refreshData = useCallback(
+    async (targetTreeId?: number) => {
+      const tid = targetTreeId ?? activeTreeId;
+      setIsSyncing(true);
+      const start = Date.now();
+      try {
+        const res = await fetch(`/api/people?tree_id=${tid}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          people: Person[];
+          marriages: Marriage[];
+        };
+        setPeople(data.people);
+        setMarriages(data.marriages);
+      } finally {
+        const elapsed = Date.now() - start;
+        if (elapsed < 450) {
+          await new Promise((r) => setTimeout(r, 450 - elapsed));
+        }
+        setIsSyncing(false);
       }
-      setIsSyncing(false);
-    }
-  }, []);
+    },
+    [activeTreeId]
+  );
+
+  const handleSwitchTree = useCallback(
+    async (tree: FamilyTreeMeta) => {
+      if (tree.id === activeTreeId) return;
+      setActiveTreeId(tree.id);
+      setFocusId(null);
+      setDetailId(null);
+      setLastDetailId(null);
+      setFormMode(null);
+      setDeleteTarget(null);
+      setShowExportMenu(false);
+      window.history.replaceState(null, "", `/?tree=${tree.slug}`);
+      await refreshData(tree.id);
+    },
+    [activeTreeId, refreshData]
+  );
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -153,15 +187,9 @@ export default function FamilyTree({
     setFormMode(null);
   };
 
-  const handleSoftDelete = async (person: Person, childCount: number) => {
-    const warning =
-      childCount > 0
-        ? `Lưu ý: ${person.full_name} hiện có ${childCount} người con trong gia phả.\n\n`
-        : "";
-    const ok = window.confirm(
-      `${warning}Bạn có chắc muốn xóa mềm "${person.full_name}"?\n(Dữ liệu vẫn được giữ an toàn trong database.)`
-    );
-    if (!ok) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    const { person } = deleteTarget;
 
     setDeletingId(person.id);
     try {
@@ -171,6 +199,7 @@ export default function FamilyTree({
         alert(data.error || "Không thể xóa thành viên.");
         return;
       }
+      setDeleteTarget(null);
       if (detailId === person.id) setDetailId(null);
       if (focusId === person.id) setFocusId(null);
       await refreshData();
@@ -267,27 +296,32 @@ export default function FamilyTree({
   }, [people, focusPerson, peopleMap, marriages]);
 
   const centerTree = useCallback(
-    (targetScale = 1) => {
+    (targetScale?: number) => {
       const container = canvasRef.current;
       if (!container) {
-        setScale(targetScale);
+        setScale(targetScale ?? 1);
         setOffset({ x: 0, y: 0 });
         return;
       }
       const rect = container.getBoundingClientRect();
-      const centeredX = Math.round((rect.width - width * targetScale) / 2);
+      const autoScale =
+        targetScale ??
+        (rect.width < 640
+          ? Math.min(1, Math.max(0.45, +((rect.width - 24) / Math.min(width, 900)).toFixed(2)))
+          : 1);
+      const centeredX = Math.round((rect.width - width * autoScale) / 2);
       const centeredY = Math.max(
         16,
-        Math.round((rect.height - height * targetScale) / 2)
+        Math.round((rect.height - height * autoScale) / 2)
       );
-      setScale(targetScale);
+      setScale(autoScale);
       setOffset({ x: centeredX, y: centeredY });
     },
     [width, height]
   );
 
   useEffect(() => {
-    centerTree(1);
+    centerTree();
     const timer = window.setTimeout(() => {
       setIsInitialLoading(false);
     }, 600);
@@ -344,26 +378,49 @@ export default function FamilyTree({
   }, [detailPerson, people, marriages, peopleMap]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[var(--gb-bg0)] text-[var(--gb-fg)] select-none transition-colors duration-300">
-      {/* Thanh tiêu đề Gruvbox */}
-      <header className="z-20 flex items-center justify-between border-b border-[var(--gb-border)] bg-[var(--gb-surface)]/90 px-5 py-3 shadow-xs backdrop-blur-md transition-colors duration-300">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--gb-red)] to-[var(--gb-yellow-line)] text-sm font-bold text-[#fbf1c7] shadow-sm">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[var(--gb-bg0)] text-[var(--gb-fg)] select-none transition-colors duration-300">
+      {/* Thanh tiêu đề Gruvbox (gọn gàng trên cả mobile và desktop) */}
+      <header className="z-20 flex items-center justify-between gap-2 border-b border-[var(--gb-border)] bg-[var(--gb-surface)]/92 px-3 py-2.5 shadow-xs backdrop-blur-md transition-colors duration-300 sm:px-5 sm:py-3">
+        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--gb-red)] to-[var(--gb-yellow-line)] text-sm font-bold text-[#fbf1c7] shadow-sm">
             GP
           </div>
-          <div>
-            <h1 className="text-sm font-bold tracking-tight text-[var(--gb-fg)] sm:text-base">
+          <div className="min-w-0">
+            <h1 className="hidden truncate whitespace-nowrap text-sm font-bold tracking-tight text-[var(--gb-fg)] sm:block sm:text-base">
               Gia Phả Dòng Họ
             </h1>
-            <p className="hidden text-[11px] text-[var(--gb-fg-muted)] sm:block">
+            <p className="hidden text-[11px] text-[var(--gb-fg-muted)] lg:block">
               Bấm vào thành viên để xem thông tin và đổi xưng hô
             </p>
           </div>
 
+          {/* 2 Tab chuyển nhanh Bên Nội / Bên Ngoại */}
+          {trees.length > 1 && (
+            <div className="flex items-center rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] p-0.5">
+              {trees.map((tree) => {
+                const isActive = tree.id === activeTreeId;
+                return (
+                  <button
+                    key={tree.id}
+                    type="button"
+                    onClick={() => handleSwitchTree(tree)}
+                    className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-semibold transition-all duration-200 sm:px-3 ${
+                      isActive
+                        ? "bg-[var(--gb-surface)] text-[var(--gb-fg)] shadow-xs"
+                        : "text-[var(--gb-fg-muted)] hover:text-[var(--gb-fg)]"
+                    }`}
+                  >
+                    {tree.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {focusPerson && (
             <div
               key={focusPerson.id}
-              className="animate-relation-pop ml-2 hidden items-center gap-2 rounded-full border border-[var(--gb-red)]/30 bg-[var(--gb-red-soft)] px-3 py-1 text-xs text-[var(--gb-red)] md:flex"
+              className="animate-relation-pop ml-2 hidden items-center gap-2 rounded-full border border-[var(--gb-red)]/30 bg-[var(--gb-red-soft)] px-3 py-1 text-xs text-[var(--gb-red)] lg:flex"
             >
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--gb-red)]" />
               <span>
@@ -376,12 +433,12 @@ export default function FamilyTree({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          {/* Cụm Zoom & Căn giữa */}
-          <div className="flex items-center gap-1 rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] p-1 text-[var(--gb-fg2)]">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Cụm Zoom & Căn giữa (Desktop trên header; Mobile nằm nổi ở đáy) */}
+          <div className="hidden items-center gap-1 rounded-xl border border-[var(--gb-border)] bg-[var(--gb-bg1)] p-1 text-[var(--gb-fg2)] md:flex">
             <button
               onClick={() =>
-                setScale((s) => Math.max(0.45, +(s - 0.15).toFixed(2)))
+                setScale((s) => Math.max(0.25, +(s - 0.15).toFixed(2)))
               }
               aria-label="Thu nhỏ"
               className="flex h-7 w-7 items-center justify-center rounded-lg text-base font-medium transition-colors hover:bg-[var(--gb-surface)]"
@@ -402,7 +459,7 @@ export default function FamilyTree({
             </button>
             <div className="mx-0.5 h-4 w-px bg-[var(--gb-border)]" />
             <button
-              onClick={() => centerTree(1)}
+              onClick={() => centerTree()}
               className="rounded-lg px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--gb-surface)]"
             >
               Căn giữa
@@ -531,24 +588,59 @@ export default function FamilyTree({
         </div>
       </header>
 
-      {/* Vùng vẽ cây + Popup chi tiết bên phải */}
+      {/* Vùng vẽ cây (hỗ trợ kéo cảm ứng 1 ngón & pinch-to-zoom 2 ngón mượt trên điện thoại) */}
       <div
         ref={canvasRef}
-        className="tree-canvas-bg relative flex-1 cursor-grab overflow-hidden active:cursor-grabbing"
+        className="tree-canvas-bg relative flex-1 touch-none cursor-grab overflow-hidden active:cursor-grabbing"
         onWheel={(e) => {
           e.preventDefault();
           const delta = e.deltaY < 0 ? 0.1 : -0.1;
           setScale((s) =>
-            Math.min(1.8, Math.max(0.45, +(s + delta).toFixed(2)))
+            Math.min(1.8, Math.max(0.25, +(s + delta).toFixed(2)))
           );
         }}
         onPointerDown={(e) => {
-          dragging.current = true;
-          dragMoved.current = false;
-          setIsDragging(true);
-          lastPos.current = { x: e.clientX, y: e.clientY };
+          activePointers.current.set(e.pointerId, {
+            x: e.clientX,
+            y: e.clientY,
+          });
+          if (activePointers.current.size === 1) {
+            dragging.current = true;
+            dragMoved.current = false;
+            setIsDragging(true);
+            lastPos.current = { x: e.clientX, y: e.clientY };
+            lastPinchDist.current = null;
+          } else if (activePointers.current.size === 2) {
+            dragging.current = false;
+            dragMoved.current = true;
+            setIsDragging(true);
+            const pts = [...activePointers.current.values()];
+            lastPinchDist.current = Math.hypot(
+              pts[1].x - pts[0].x,
+              pts[1].y - pts[0].y
+            );
+          }
         }}
         onPointerMove={(e) => {
+          if (!activePointers.current.has(e.pointerId)) return;
+          activePointers.current.set(e.pointerId, {
+            x: e.clientX,
+            y: e.clientY,
+          });
+
+          if (activePointers.current.size === 2) {
+            const pts = [...activePointers.current.values()];
+            const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+            if (lastPinchDist.current && lastPinchDist.current > 0) {
+              const ratio = dist / lastPinchDist.current;
+              setScale((s) =>
+                Math.min(1.8, Math.max(0.25, +(s * ratio).toFixed(3)))
+              );
+            }
+            lastPinchDist.current = dist;
+            return;
+          }
+
           if (!dragging.current) return;
           const dx = e.clientX - lastPos.current.x;
           const dy = e.clientY - lastPos.current.y;
@@ -558,13 +650,32 @@ export default function FamilyTree({
           lastPos.current = { x: e.clientX, y: e.clientY };
           setOffset((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          activePointers.current.delete(e.pointerId);
+          if (activePointers.current.size < 2) {
+            lastPinchDist.current = null;
+          }
+          if (activePointers.current.size === 1) {
+            const remaining = [...activePointers.current.values()][0];
+            lastPos.current = { x: remaining.x, y: remaining.y };
+            dragging.current = true;
+          } else {
+            dragging.current = false;
+            setIsDragging(false);
+          }
+        }}
+        onPointerCancel={(e) => {
+          activePointers.current.delete(e.pointerId);
+          lastPinchDist.current = null;
           dragging.current = false;
           setIsDragging(false);
         }}
-        onPointerLeave={() => {
-          dragging.current = false;
-          setIsDragging(false);
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") {
+            activePointers.current.delete(e.pointerId);
+            dragging.current = false;
+            setIsDragging(false);
+          }
         }}
         onClick={() => {
           if (!dragMoved.current) {
@@ -866,15 +977,53 @@ export default function FamilyTree({
           </div>
         )}
 
-        {/* Popup thông tin chi tiết bên phải */}
+        {/* Thanh điều khiển Zoom nổi ở đáy dành riêng cho điện thoại */}
+        {people.length > 0 && !isPopupOpen && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)]/92 p-1.5 text-[var(--gb-fg2)] shadow-lg backdrop-blur-md md:hidden"
+          >
+            <button
+              onClick={() =>
+                setScale((s) => Math.max(0.25, +(s - 0.15).toFixed(2)))
+              }
+              aria-label="Thu nhỏ"
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-base font-semibold active:bg-[var(--gb-bg2)]"
+            >
+              −
+            </button>
+            <span className="w-11 text-center text-xs font-semibold tabular-nums text-[var(--gb-fg-muted)]">
+              {Math.round(scale * 100)}%
+            </span>
+            <button
+              onClick={() =>
+                setScale((s) => Math.min(1.8, +(s + 0.15).toFixed(2)))
+              }
+              aria-label="Phóng to"
+              className="flex h-8 w-8 items-center justify-center rounded-xl text-base font-semibold active:bg-[var(--gb-bg2)]"
+            >
+              +
+            </button>
+            <div className="mx-0.5 h-5 w-px bg-[var(--gb-border)]" />
+            <button
+              onClick={() => centerTree()}
+              className="rounded-xl px-2.5 py-1.5 text-xs font-semibold active:bg-[var(--gb-bg2)]"
+            >
+              Căn giữa
+            </button>
+          </div>
+        )}
+
+        {/* Popup thông tin chi tiết: Bottom Sheet trên điện thoại, Side Panel bên phải trên desktop */}
         <aside
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
-          className={`absolute top-4 right-4 z-30 flex max-h-[calc(100%-2rem)] w-80 flex-col overflow-hidden rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)]/95 text-[var(--gb-fg)] shadow-2xl backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] sm:w-96 select-text ${
+          className={`absolute inset-x-2 bottom-2 z-30 flex max-h-[70dvh] flex-col overflow-hidden rounded-2xl border border-[var(--gb-border)] bg-[var(--gb-surface)]/96 text-[var(--gb-fg)] shadow-2xl backdrop-blur-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] select-text sm:inset-x-auto sm:top-4 sm:right-4 sm:bottom-auto sm:max-h-[calc(100%-2rem)] sm:w-96 ${
             isPopupOpen
-              ? "translate-x-0 opacity-100"
-              : "pointer-events-none translate-x-8 opacity-0"
+              ? "translate-y-0 opacity-100 sm:translate-x-0"
+              : "pointer-events-none translate-y-8 opacity-0 sm:translate-x-8 sm:translate-y-0"
           }`}
         >
           {detailPerson && detailRelatives && (
@@ -1110,16 +1259,14 @@ export default function FamilyTree({
                     <button
                       disabled={deletingId === detailPerson.id}
                       onClick={() =>
-                        handleSoftDelete(
-                          detailPerson,
-                          detailRelatives.children.length
-                        )
+                        setDeleteTarget({
+                          person: detailPerson,
+                          childCount: detailRelatives.children.length,
+                        })
                       }
                       className="rounded-xl border border-[var(--gb-red)]/35 bg-[var(--gb-red-soft)] py-1.5 text-xs font-semibold text-[var(--gb-red)] transition-colors hover:bg-[var(--gb-red)] hover:text-[#fbf1c7] disabled:opacity-50"
                     >
-                      {deletingId === detailPerson.id
-                        ? "Đang xóa..."
-                        : "Xóa mềm"}
+                      {deletingId === detailPerson.id ? "Đang xóa..." : "Xóa"}
                     </button>
                   </div>
                 )}
@@ -1157,6 +1304,7 @@ export default function FamilyTree({
       {formMode && (
         <PersonFormModal
           mode={formMode}
+          treeId={activeTreeId}
           people={people}
           onClose={() => setFormMode(null)}
           onSaved={async (savedId) => {
@@ -1167,6 +1315,16 @@ export default function FamilyTree({
               setLastDetailId(savedId);
             }
           }}
+        />
+      )}
+
+      {deleteTarget && (
+        <DeleteConfirmModal
+          person={deleteTarget.person}
+          childCount={deleteTarget.childCount}
+          loading={deletingId === deleteTarget.person.id}
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={handleConfirmDelete}
         />
       )}
 

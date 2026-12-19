@@ -2,10 +2,11 @@ import type { Person, Marriage } from "@/lib/turso";
 
 export const AVATAR_SIZE = 68;
 export const RADIUS = AVATAR_SIZE / 2;
-export const NODE_WIDTH = 122;
-export const SPOUSE_GAP = 128;
-export const SIBLING_GAP = 32;
-export const LEVEL_HEIGHT = 192;
+export const NODE_WIDTH = 112;
+export const SPOUSE_GAP = 116;
+export const SIBLING_GAP = 24;
+export const LEVEL_HEIGHT = 182;
+const ROOT_GAP = 64;
 
 export interface PositionedNode {
   person: Person;
@@ -67,6 +68,10 @@ function buildBranchPath(
   ].join(" ");
 }
 
+/**
+ * Sắp xếp cây gia phả tối ưu bằng thuật toán Contour Packing (kiểu Reingold-Tilford):
+ * Xếp các nhánh anh/chị/em sát nhau theo đúng đường biên từng tầng, loại bỏ khoảng trống thừa mà không bao giờ đè nhau.
+ */
 export function computeTreeLayout(
   people: Person[],
   marriages: Marriage[],
@@ -138,8 +143,11 @@ export function computeTreeLayout(
     person: Person;
     spouses: Array<{ spouse: Person; marriage: Marriage }>;
     children: TreeUnit[];
-    coupleWidth: number;
-    subtreeWidth: number;
+    /** Vị trí X tương đối của `person` so với `person` của node cha */
+    relX: number;
+    /** Đường biên trái / phải ở mỗi tầng (tính tương đối so với `person` = 0) */
+    leftContour: number[];
+    rightContour: number[];
   }
 
   const buildUnit = (person: Person): TreeUnit => {
@@ -169,19 +177,83 @@ export function computeTreeLayout(
     });
 
     const children = rawChildren.map((c) => buildUnit(c));
-    const coupleWidth = NODE_WIDTH + spouses.length * SPOUSE_GAP;
-    const childrenTotalWidth =
-      children.length > 0
-        ? children.reduce((sum, c) => sum + c.subtreeWidth, 0) +
-          (children.length - 1) * SIBLING_GAP
-        : 0;
+
+    // Tính biên trái & phải của cặp vợ/chồng ở tầng hiện tại (tương đối với personX = 0)
+    const hasLeftSpouse = spouses.length >= 2;
+    const coupleLeft = hasLeftSpouse
+      ? -SPOUSE_GAP - NODE_WIDTH / 2
+      : -NODE_WIDTH / 2;
+    const coupleRight =
+      spouses.length === 0
+        ? NODE_WIDTH / 2
+        : hasLeftSpouse
+          ? (spouses.length - 1) * SPOUSE_GAP + NODE_WIDTH / 2
+          : SPOUSE_GAP + NODE_WIDTH / 2;
+
+    if (children.length === 0) {
+      return {
+        person,
+        spouses,
+        children,
+        relX: 0,
+        leftContour: [coupleLeft],
+        rightContour: [coupleRight],
+      };
+    }
+
+    // Xếp sát các nhánh con bằng Contour Packing theo từng tầng
+    children[0].relX = 0;
+    const mergedLeft = [...children[0].leftContour];
+    const mergedRight = [...children[0].rightContour];
+
+    for (let i = 1; i < children.length; i++) {
+      const child = children[i];
+      const overlapDepth = Math.min(mergedRight.length, child.leftContour.length);
+      let shift = -Infinity;
+
+      for (let d = 0; d < overlapDepth; d++) {
+        const needed = mergedRight[d] + SIBLING_GAP - child.leftContour[d];
+        if (needed > shift) shift = needed;
+      }
+      if (!Number.isFinite(shift)) shift = 0;
+
+      child.relX = shift;
+
+      for (let d = 0; d < child.leftContour.length; d++) {
+        const l = child.leftContour[d] + shift;
+        const r = child.rightContour[d] + shift;
+        if (d < mergedLeft.length) {
+          mergedLeft[d] = Math.min(mergedLeft[d], l);
+          mergedRight[d] = Math.max(mergedRight[d], r);
+        } else {
+          mergedLeft.push(l);
+          mergedRight.push(r);
+        }
+      }
+    }
+
+    // Căn giữa khối con dưới trung tâm của cha mẹ (hoặc giữa cặp vợ chồng)
+    const coupleCenter =
+      spouses.length === 1 ? SPOUSE_GAP / 2 : (coupleLeft + coupleRight) / 2;
+    const childrenCenter =
+      (children[0].relX + children[children.length - 1].relX) / 2;
+    const delta = coupleCenter - childrenCenter;
+
+    for (const child of children) {
+      child.relX += delta;
+    }
+    for (let d = 0; d < mergedLeft.length; d++) {
+      mergedLeft[d] += delta;
+      mergedRight[d] += delta;
+    }
 
     return {
       person,
       spouses,
       children,
-      coupleWidth,
-      subtreeWidth: Math.max(coupleWidth, childrenTotalWidth),
+      relX: 0,
+      leftContour: [coupleLeft, ...mergedLeft],
+      rightContour: [coupleRight, ...mergedRight],
     };
   };
 
@@ -192,16 +264,56 @@ export function computeTreeLayout(
     }
   }
 
-  const layoutUnit = (unit: TreeUnit, leftX: number, depth: number): number => {
+  if (rootUnits.length === 0) {
+    return {
+      nodes: [],
+      branchPaths: [],
+      marriageLines: [],
+      width: 680,
+      height: 360,
+    };
+  }
+
+  // Xếp các cây gốc (nếu có nhiều gốc) sát nhau theo contour
+  rootUnits[0].relX = 0;
+  const globalLeft = [...rootUnits[0].leftContour];
+  const globalRight = [...rootUnits[0].rightContour];
+
+  for (let i = 1; i < rootUnits.length; i++) {
+    const ru = rootUnits[i];
+    const overlapDepth = Math.min(globalRight.length, ru.leftContour.length);
+    let shift = -Infinity;
+    for (let d = 0; d < overlapDepth; d++) {
+      const needed = globalRight[d] + ROOT_GAP - ru.leftContour[d];
+      if (needed > shift) shift = needed;
+    }
+    if (!Number.isFinite(shift)) shift = 0;
+    ru.relX = shift;
+
+    for (let d = 0; d < ru.leftContour.length; d++) {
+      const l = ru.leftContour[d] + shift;
+      const r = ru.rightContour[d] + shift;
+      if (d < globalLeft.length) {
+        globalLeft[d] = Math.min(globalLeft[d], l);
+        globalRight[d] = Math.max(globalRight[d], r);
+      } else {
+        globalLeft.push(l);
+        globalRight.push(r);
+      }
+    }
+  }
+
+  const minX = Math.min(...globalLeft);
+  const maxX = Math.max(...globalRight);
+  const offsetX = 60 - minX;
+  const maxDepth = globalLeft.length - 1;
+
+  // Chuyển từ tọa độ tương đối sang tọa độ tuyệt đối và vẽ đường nối
+  const emitUnit = (unit: TreeUnit, personX: number, depth: number) => {
     const y = depth * LEVEL_HEIGHT + 80;
-    const coupleStartX = leftX + (unit.subtreeWidth - unit.coupleWidth) / 2;
-
-    const hasLeftSpouse = unit.spouses.length >= 2;
-    const personX =
-      coupleStartX + NODE_WIDTH / 2 + (hasLeftSpouse ? SPOUSE_GAP : 0);
-
     nodesList.push({ person: unit.person, x: personX, y });
 
+    const hasLeftSpouse = unit.spouses.length >= 2;
     const spouseOriginMap = new Map<number, { x: number; y: number }>();
 
     unit.spouses.forEach(({ spouse: sp, marriage }, idx) => {
@@ -245,17 +357,12 @@ export function computeTreeLayout(
     });
 
     if (unit.children.length > 0) {
-      const childrenTotalWidth =
-        unit.children.reduce((sum, c) => sum + c.subtreeWidth, 0) +
-        (unit.children.length - 1) * SIBLING_GAP;
-      let childLeftX = leftX + (unit.subtreeWidth - childrenTotalWidth) / 2;
-
       const barY = y + LEVEL_HEIGHT - RADIUS - 32;
       const childTopY = (depth + 1) * LEVEL_HEIGHT + 80 - RADIUS - 2;
 
       for (const child of unit.children) {
-        const cx = layoutUnit(child, childLeftX, depth + 1);
-        childLeftX += child.subtreeWidth + SIBLING_GAP;
+        const cx = personX + child.relX;
+        emitUnit(child, cx, depth + 1);
 
         const matchedSpouse = unit.spouses.find(
           ({ spouse: sp }) =>
@@ -273,28 +380,17 @@ export function computeTreeLayout(
         pathsList.push(buildBranchPath(originX, originY, barY, cx, childTopY));
       }
     }
-
-    return personX;
   };
 
-  let currentX = 60;
-  let maxDepth = 0;
-  const findDepth = (u: TreeUnit, d: number) => {
-    maxDepth = Math.max(maxDepth, d);
-    u.children.forEach((c) => findDepth(c, d + 1));
-  };
-
-  rootUnits.forEach((ru) => {
-    findDepth(ru, 0);
-    layoutUnit(ru, currentX, 0);
-    currentX += ru.subtreeWidth + 80;
-  });
+  for (const ru of rootUnits) {
+    emitUnit(ru, ru.relX + offsetX, 0);
+  }
 
   return {
     nodes: nodesList,
     branchPaths: pathsList,
     marriageLines: marriagesList,
-    width: Math.max(currentX + 60, 680),
+    width: Math.max(Math.ceil(maxX - minX + 120), 680),
     height: (maxDepth + 1) * LEVEL_HEIGHT + 160,
   };
 }
