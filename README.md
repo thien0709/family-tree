@@ -1,100 +1,104 @@
-# Family Tree — Vietnamese Genealogy Management & Visualization Platform
+# Family Tree
 
-![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white)
-![React](https://img.shields.io/badge/React-19.3-61DAFB?logo=react&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)
-![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-06B6D4?logo=tailwindcss&logoColor=white)
-![Turso](https://img.shields.io/badge/Turso-libSQL-4FF8D2?logo=turso&logoColor=black)
-![License](https://img.shields.io/badge/License-MIT-yellow.svg)
+[![Next.js](https://img.shields.io/badge/Next.js-16.5-000000?style=flat-square&logo=nextdotjs&logoColor=white)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19.3-20232A?style=flat-square&logo=react&logoColor=61DAFB)](https://react.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4.x-0F172A?style=flat-square&logo=tailwindcss&logoColor=38BDF8)](https://tailwindcss.com)
+[![Turso](https://img.shields.io/badge/Turso-libSQL-111827?style=flat-square&logo=turso&logoColor=4FF8D2)](https://turso.tech)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
-A modern web application for visualizing, exploring, and managing a **Vietnamese family tree** featuring Central Vietnam (Ha Tinh) kinship resolution, interactive multi-spouse tree layout, server-verified admin authentication, soft deletion, Gruvbox Light/Dark theming, and multi-format export (PDF, CSV, JSON).
+Full-stack Vietnamese genealogy management and interactive visualization platform built with **Next.js 16 App Router** and **Turso (libSQL)**. Designed to manage multi-branch lineages (**Bên Nội** and **Bên Ngoại**) with Central Vietnam (Ha Tinh) kinship resolution, contour-packed SVG rendering, touch-first mobile navigation, and multi-format export.
 
 ---
 
 ## Table of Contents
 
-- [1. Key Features](#1-key-features)
-- [2. System Architecture](#2-system-architecture)
-- [3. Tech Stack](#3-tech-stack)
-- [4. Project Structure](#4-project-structure)
-- [5. Prerequisites & Local Setup](#5-prerequisites--local-setup)
-- [6. Environment Variables](#6-environment-variables)
-- [7. Database Schema & Administration (Turso)](#7-database-schema--administration-turso)
-- [8. API Reference](#8-api-reference)
-- [9. Scripts & Quality Checks](#9-scripts--quality-checks)
-- [10. Security & Operational Notes](#10-security--operational-notes)
-- [11. Deployment](#11-deployment)
-- [12. License](#12-license)
+- [Key Features](#key-features)
+- [System Architecture](#system-architecture)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Database Setup](#database-setup)
+- [API Reference](#api-reference)
+- [Security & Data Integrity](#security--data-integrity)
+- [Deployment](#deployment)
+- [License](#license)
 
 ---
 
-## 1. Key Features
+## Key Features
 
-| Area | Capabilities |
-| :--- | :--- |
-| **Interactive Tree Canvas** | Smooth pan/zoom, auto-centering, rounded SVG branch connectors, and multi-spouse layout that separates children by parent couple without crossing lines. |
-| **Genogram Marriage & Life Status** | Solid golden line for active marriages, dashed line with `//` markers for divorced marriages, automatic divorce transition on remarriage (when the prior spouse is living), and living/deceased badges directly on member avatars. |
-| **Ha Tinh Kinship Engine** | Lowest Common Ancestor (LCA) + marriage-aware resolver supporting multi-generation direct, collateral, and in-law titles (*Cu, Ong/Ba noi-ngoai, Bo/Me, Bac, Chu/Thim, O/Duong, Cau/Mo, Di, Anh/Chi/Em ho, Bo/Me chong-vo, Con dau/re, Vo/Chong cu, Chau, Chat*). |
-| **Inline Admin Editing** | Server-authenticated admin mode with contextual on-tree `+` buttons (`+ Add child` on marriage midpoints, `+ Add spouse`, `+ Add parent`), dual avatar input (client-side cropped/compressed upload or image URL), and safe soft deletion (`deleted_at`). |
-| **Theming & UX** | Full **Gruvbox Light / Dark** theme toggle persisted in `localStorage`, slide-over member detail drawer, smooth kinship label animations, and a blurred Dong Son Lac Bird loading overlay. |
-| **Multi-Format Export** | **Tree PDF** (vector SVG, auto-paginated A4 landscape by clan branch), **Tabular PDF** (grouped by generation), **UTF-8 BOM CSV** (Excel & Google Sheets compatible with Vietnamese diacritics), and **JSON** backup. |
+- **Multi-Tree Workspace** — Manage independent paternal (`Bên Nội`) and maternal (`Bên Ngoại`) family trees under a single admin account with instant tab switching and shareable URLs (`/?tree=ben-noi`, `/?tree=ben-ngoai`).
+- **Contour-Packed Tree Layout** — Reingold–Tilford contour packing eliminates horizontal gaps across uneven subtrees and routes multi-spouse relationships without crossing branch lines.
+- **Ha Tinh Kinship Engine** — Graph-based Lowest Common Ancestor (LCA) and marriage-aware resolver supporting 5+ generations of direct, collateral, and in-law titles.
+- **Genogram Visual Semantics** — Solid connectors for active marriages, dashed connectors with `//` markers for divorces (auto-transitioned on remarriage when a prior spouse is living), and living/deceased status badges on avatars.
+- **Contextual On-Tree Editing** — Authenticated inline `+` controls directly on connectors and nodes (`Add Child`, `Add Spouse`, `Add Parent`), client-side `256×256` avatar compression or URL input, and transactional permanent deletion.
+- **Mobile-First Navigation** — `touch-none` single-finger panning, two-finger pinch-to-zoom (`25%–180%`), smart mobile auto-fit, floating bottom zoom bar, and a responsive bottom-sheet profile drawer.
+- **Gruvbox Light & Dark Theme** — FOUC-free theme initialization via synchronous `<head>` script with preference persisted in `localStorage`.
+- **Multi-Format Export** — Vector SVG Tree PDF (auto-paginated A4 landscape by clan branch), tabular generation PDF, UTF-8 BOM CSV (Excel & Google Sheets ready), and JSON backup.
 
 ---
 
-## 2. System Architecture
+## System Architecture
 
-```text
-Browser (React 19 Client Components)
-  ├── FamilyTree.tsx        (Pan/zoom canvas, detail drawer, Gruvbox theme)
-  ├── AdminModals.tsx       (Login, CRUD form, client-side image compression)
-  └── lib/tree-layout.ts    (Pure layout engine) + lib/kinship.ts (LCA resolver)
-          │
-          │  SSR Initial Load (Suspense) / REST JSON API
-          ▼
-Next.js 16 App Router (Server Components & Route Handlers)
-  ├── lib/auth.ts           (scrypt password verification + HMAC-SHA256 cookie)
-  ├── app/api/auth/*        (Login / Logout / Session check)
-  ├── app/api/people/*      (CRUD + Soft Delete / Restore)
-  └── app/api/marriages/*   (Marriage status management)
-          │
-          │  @libsql/client (TLS)
-          ▼
-Turso Database (SQLite / libSQL)
-  └── Tables: people, marriages, users
+```mermaid
+flowchart LR
+    Client(["Browser / Mobile<br/>React 19 Interactive Canvas"])
+
+    subgraph App["Next.js 16 App Router"]
+        direction TB
+        SSR["SSR & Client Engines<br/>Contour Layout • Kinship • Export"]
+        API["Route Handlers & Auth<br/>scrypt • HMAC-SHA256 Cookie"]
+    end
+
+    DB[("Turso (libSQL)<br/>trees • people<br/>marriages • users")]
+
+    Client <-->|"SSR / ?tree=slug"| SSR
+    Client <-->|"REST JSON + Cookie"| API
+    SSR -->|"Read (TLS)"| DB
+    API <-->|"Read / Write (TLS)"| DB
 ```
 
+| Module | Responsibility |
+| :--- | :--- |
+| `lib/tree-layout.ts` | Pure contour-packing layout engine computing node coordinates and rounded SVG connectors |
+| `lib/kinship.ts` | BFS/LCA graph traversal and marriage-aware Ha Tinh kinship title resolution |
+| `lib/export.ts` | Client-side generators for multi-page branch SVG PDF, tabular PDF, UTF-8 BOM CSV, and JSON |
+| `lib/auth.ts` | Password hashing (`node:crypto` `scrypt`) and constant-time HMAC-SHA256 session verification |
+| `components/FamilyTree.tsx` | Pan/zoom canvas, tree switcher, detail drawer/bottom-sheet, and inline admin triggers |
+| `components/AdminModals.tsx` | Login modal, contextual member form with canvas image compression, and delete confirmation |
+
 ---
 
-## 3. Tech Stack
+## Tech Stack
 
 | Layer | Technology | Version |
 | :--- | :--- | :--- |
-| Framework | Next.js (App Router, Turbopack) | `16.5.3` |
-| UI Library | React / React DOM | `19.3.1` |
-| Language | TypeScript (`strict: true`) | `5.x` |
-| Styling | Tailwind CSS + CSS Custom Properties | `4.3.3` |
-| Database | Turso (`@libsql/client`) | `0.18.0` |
-| Linting | ESLint (`eslint-config-next`) | `10.x` |
+| **Framework** | Next.js (App Router, Turbopack) | `16.5.3` |
+| **UI Runtime** | React / React DOM | `19.3.1` |
+| **Language** | TypeScript (`strict: true`) | `5.x` |
+| **Styling** | Tailwind CSS + CSS Custom Properties | `4.3.3` |
+| **Database** | Turso (`@libsql/client`) | `0.18.0` |
+| **Code Quality** | ESLint (`eslint-config-next`) | `10.x` |
 
 ---
 
-## 4. Project Structure
+## Project Structure
 
 ```text
-.
+family-tree/
 ├── app/
 │   ├── api/
 │   │   ├── auth/
-│   │   │   ├── login/route.ts
-│   │   │   ├── logout/route.ts
-│   │   │   └── me/route.ts
+│   │   │   ├── login/route.ts       # POST /api/auth/login
+│   │   │   ├── logout/route.ts      # POST /api/auth/logout
+│   │   │   └── me/route.ts          # GET  /api/auth/me
 │   │   ├── marriages/
-│   │   │   └── [id]/route.ts
+│   │   │   └── [id]/route.ts        # PATCH /api/marriages/:id
 │   │   └── people/
-│   │       ├── route.ts
-│   │       └── [id]/
-│   │           ├── route.ts
-│   │           └── restore/route.ts
+│   │       ├── route.ts             # GET, POST /api/people
+│   │       └── [id]/route.ts        # PATCH, DELETE /api/people/:id
+│   ├── favicon.ico
 │   ├── globals.css
 │   ├── layout.tsx
 │   ├── loading.tsx
@@ -114,6 +118,7 @@ Turso Database (SQLite / libSQL)
 ├── public/
 │   └── chim-lac.png
 ├── .env.example
+├── eslint.config.mjs
 ├── next.config.ts
 ├── package.json
 └── tsconfig.json
@@ -121,60 +126,69 @@ Turso Database (SQLite / libSQL)
 
 ---
 
-## 5. Prerequisites & Local Setup
+## Getting Started
 
 ### Prerequisites
-- **Node.js** `>= 20.9`
-- **npm** `>= 10`
-- A **Turso** database ([turso.tech](https://turso.tech))
 
-### Quick Start
+- **Node.js** `>= 20.9` and **npm** `>= 10`
+- A **Turso** database instance ([turso.tech](https://turso.tech))
+
+### Installation
 
 ```bash
-# 1. Clone the repository
 git clone <repository-url>
 cd family-tree
-
-# 2. Install dependencies
 npm install
-
-# 3. Configure environment variables
 cp .env.example .env.local
-# -> Populate TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, and AUTH_SECRET
-
-# 4. Start the development server
-npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+### Environment Variables
 
----
+Configure `.env.local` (never commit this file to version control):
 
-## 6. Environment Variables
+| Variable | Required | Description |
+| :--- | :---: | :--- |
+| `TURSO_DATABASE_URL` | Yes | Turso database URL (`libsql://<db-name>.turso.io`) |
+| `TURSO_AUTH_TOKEN` | Yes | Turso database authentication token |
+| `AUTH_SECRET` | Yes | 32-byte hex secret used to sign `ft_session` cookies |
 
-See [`.env.example`](.env.example). **Never commit `.env.local` to version control.**
-
-| Variable | Required | Description | Example |
-| :--- | :---: | :--- | :--- |
-| `TURSO_DATABASE_URL` | Yes | Turso libSQL connection URL | `libsql://family-tree-org.turso.io` |
-| `TURSO_AUTH_TOKEN` | Yes | Turso database authentication token | `eyJhbGciOi...` |
-| `AUTH_SECRET` | Recommended | 32-byte hex secret used to sign session cookies | `baeed0687bd25b47...` |
-
-Generate a cryptographically secure `AUTH_SECRET`:
+Generate a secure `AUTH_SECRET`:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
+### Running Locally
+
+```bash
+npm run dev        # Start development server at http://localhost:3000
+npm run lint       # Run ESLint checks
+npx tsc --noEmit   # Run TypeScript static type check
+npm run build      # Build for production
+npm run start      # Start production server
+```
+
 ---
 
-## 7. Database Schema & Administration (Turso)
+## Database Setup
 
-### 7.1. Schema Initialization (DDL)
+Execute the following DDL in Turso Studio or via `turso db shell`:
 
 ```sql
+CREATE TABLE IF NOT EXISTS trees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO trees (id, name, slug) VALUES
+(1, 'Bên Nội', 'ben-noi'),
+(2, 'Bên Ngoại', 'ben-ngoai');
+
 CREATE TABLE IF NOT EXISTS people (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tree_id INTEGER NOT NULL DEFAULT 1 REFERENCES trees(id),
   full_name TEXT NOT NULL,
   gender TEXT NOT NULL CHECK (gender IN ('M', 'F')),
   generation INTEGER NOT NULL,
@@ -191,6 +205,7 @@ CREATE TABLE IF NOT EXISTS people (
 
 CREATE TABLE IF NOT EXISTS marriages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tree_id INTEGER NOT NULL DEFAULT 1 REFERENCES trees(id),
   husband_id INTEGER NOT NULL REFERENCES people(id),
   wife_id INTEGER NOT NULL REFERENCES people(id),
   marriage_order INTEGER NOT NULL DEFAULT 1,
@@ -206,83 +221,62 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'admin',
   created_at TEXT DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_people_tree_id ON people(tree_id);
+CREATE INDEX IF NOT EXISTS idx_marriages_tree_id ON marriages(tree_id);
 ```
 
-### 7.2. Creating an Admin Account
+### Provisioning an Admin User
 
-Generate a `scrypt` password hash:
+Generate a salted `scrypt` password hash:
 
 ```bash
 node -e "const c=require('crypto'), s=c.randomBytes(16).toString('hex'); console.log('scrypt$'+s+'$'+c.scryptSync('YOUR_STRONG_PASSWORD',s,64).toString('hex'))"
 ```
 
-Insert the admin user into Turso:
+Insert the admin record:
 
 ```sql
 INSERT INTO users (username, password_hash, full_name, role)
 VALUES ('admin', '<GENERATED_PASSWORD_HASH>', 'Administrator', 'admin');
 ```
 
-### 7.3. Resetting Family Data (Preserving Admin Users)
-
-```sql
-DELETE FROM marriages;
-DELETE FROM people;
-DELETE FROM sqlite_sequence WHERE name IN ('people', 'marriages');
-```
-
 ---
 
-## 8. API Reference
+## API Reference
 
-| Method | Endpoint | Auth Required | Description |
+| Method | Endpoint | Auth | Description |
 | :--- | :--- | :---: | :--- |
-| `POST` | `/api/auth/login` | No | Verifies credentials and issues an HTTP-only HMAC-signed `ft_session` cookie (7-day TTL). |
-| `POST` | `/api/auth/logout` | No | Clears the active session cookie. |
-| `GET` | `/api/auth/me` | No | Returns the authenticated session user or `null`. |
-| `GET` | `/api/people` | No | Fetches all active members (`deleted_at IS NULL`) and marriages. |
-| `POST` | `/api/people` | **Yes** | Creates a new member; supports `spouse_of_id` (auto-creates marriage and marks prior living marriage as `divorced`) and `parent_of_id` (links parent and shifts generations when expanding above generation 1). |
-| `PATCH` | `/api/people/:id` | **Yes** | Updates member profile fields. |
-| `DELETE` | `/api/people/:id` | **Yes** | Soft-deletes a member (`SET deleted_at = datetime('now')`). |
-| `POST` | `/api/people/:id/restore` | **Yes** | Restores a soft-deleted member (`SET deleted_at = NULL`). |
-| `PATCH` | `/api/marriages/:id` | **Yes** | Updates marriage status (`married` / `divorced`). |
+| `POST` | `/api/auth/login` | Public | Validates credentials and issues an HTTP-only `ft_session` cookie (7-day TTL) |
+| `POST` | `/api/auth/logout` | Public | Clears the active session cookie |
+| `GET` | `/api/auth/me` | Public | Returns the active session user or `null` |
+| `GET` | `/api/people?tree_id=1` | Public | Returns members and marriages scoped to `tree_id` |
+| `POST` | `/api/people` | Admin | Creates a member; supports `spouse_of_id` and `parent_of_id` relationship linking |
+| `PATCH` | `/api/people/:id` | Admin | Updates member attributes |
+| `DELETE` | `/api/people/:id` | Admin | Transactionally unlinks children, removes marriages, and permanently deletes the member |
+| `PATCH` | `/api/marriages/:id` | Admin | Toggles marriage status between `married` and `divorced` |
 
 ---
 
-## 9. Scripts & Quality Checks
+## Security & Data Integrity
 
-```bash
-npm run dev        # Start local development server (Turbopack)
-npm run build      # Create optimized production build
-npm run start      # Start production server
-npm run lint       # Run ESLint checks
-npx tsc --noEmit   # Run TypeScript type check
-```
+- **Server-Side Authorization** — Every write endpoint verifies the `ft_session` cookie signature on the server using constant-time comparison (`crypto.timingSafeEqual`).
+- **Cryptographic Password Storage** — Passwords are hashed using `crypto.scryptSync` with a unique 16-byte random salt per account.
+- **Transactional Hard Deletes** — Member deletion executes via `turso.batch(..., "write")` so child foreign keys and marriage records are cleaned atomically without leaving orphaned data.
+- **Serverless-Safe Avatars** — Uploaded photos are center-cropped and compressed client-side to `256×256` WebP/JPEG (~10–25 KB) and capped at `500 KB` on the server, requiring no external storage bucket or writable local disk.
 
 ---
 
-## 10. Security & Operational Notes
+## Deployment
 
-- **Server-Side Authorization:** Every mutating API route validates the `ft_session` cookie using constant-time HMAC comparison (`crypto.timingSafeEqual`).
-- **Password Hashing:** Uses `crypto.scryptSync` with a unique 16-byte random salt per user; plaintext passwords are never stored.
-- **Data Safety (Soft Delete):** Deletions only populate `deleted_at`, preserving historical integrity and allowing recovery via SQL or `/api/people/:id/restore`.
-- **Serverless-Friendly Avatar Storage:** Uploaded images are center-cropped and compressed client-side to `256×256` WebP/JPEG (~10–25 KB) with a `500 KB` server-side cap, requiring no external object storage or writable filesystem.
+Recommended production target: **Vercel** + **Turso**.
 
----
-
-## 11. Deployment
-
-Recommended hosting platform: **Vercel** + **Turso**.
-
-1. Import this repository into Vercel.
-2. Add the environment variables in **Project Settings → Environment Variables**:
-   - `TURSO_DATABASE_URL`
-   - `TURSO_AUTH_TOKEN`
-   - `AUTH_SECRET`
-3. Deploy — `Secure` cookie flags activate automatically in production (`NODE_ENV=production`).
+1. Import the repository into Vercel.
+2. Add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `AUTH_SECRET` under **Project Settings → Environment Variables**.
+3. Deploy. Session cookies automatically enable the `Secure` attribute when `NODE_ENV=production`.
 
 ---
 
-## 12. License
+## License
 
-Distributed under the terms specified in [`LICENSE`](LICENSE).
+Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Xuan Thien.
